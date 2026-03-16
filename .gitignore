@@ -1,0 +1,11 @@
+.env
+venv/
+__pycache__/
+*.pyc
+pipeline.log
+projects/
+scraped/
+temp_*.wav
+audio.wav
+*.wav
+discovery_results.json
