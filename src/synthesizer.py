@@ -23,9 +23,8 @@ class VoiceSynthesizer:
             return
 
         try:
-            # Explicitly using from_pretrained to avoid __init__ missing arguments
-            token = os.getenv("HF_TOKEN")
-            self.model = ChatterboxTurboTTS.from_pretrained(device=self.device, token=token)
+            # The library internally reads os.getenv("HF_TOKEN") inside from_pretrained
+            self.model = ChatterboxTurboTTS.from_pretrained(device=self.device)
             logger.info(f"✅ Chatterbox loaded on {self.device}")
         except Exception as e:
             logger.error(f"❌ Initialization failed: {e}")
