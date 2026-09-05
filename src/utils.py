@@ -4,9 +4,11 @@ import re
 import logging
 import sys
 from pathlib import Path
-from dotenv import load_dotenv
-
-load_dotenv()
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
 
 # FORCE UTF-8 for Windows Terminals to prevent 'charmap' errors
 if sys.stdout.encoding != 'utf-8':
@@ -40,4 +42,5 @@ def ensure_dir(path):
     Path(path).mkdir(parents=True, exist_ok=True)
 
 def slugify(text):
-    return re.sub(r'[^a-zA-Z0-9]', '_', text.lower()).strip('_')
+    sanitized = re.sub(r'[^a-zA-Z0-9]', '_', text.lower())
+    return re.sub(r'_+', '_', sanitized).strip('_')

@@ -3,8 +3,17 @@ import time
 import json
 import re
 import sys
-from openai import OpenAI
-from tqdm import tqdm
+try:
+    from openai import OpenAI
+except ImportError:
+    OpenAI = None
+
+try:
+    from tqdm import tqdm
+except ImportError:
+    def tqdm(iterable, *args, **kwargs):
+        return iterable
+
 from .utils import logger
 from .config import NEMOTRON_SYSTEM_KNOWLEDGE
 
@@ -23,17 +32,31 @@ class ScriptGenerator:
     def __init__(self):
         self.api_key = os.getenv("NVIDIA_API_KEY")
         self.model = os.getenv("NEMOTRON_MODEL", "nvidia/nemotron-3-super-120b-a12b")
-        if not self.api_key:
-            logger.warning("NVIDIA_API_KEY not found. Generator will be in mock mode.")
-        self.client = OpenAI(
-            base_url="https://integrate.api.nvidia.com/v1",
-            api_key=self.api_key
-        )
+        if not self.api_key or not OpenAI:
+            logger.warning("NVIDIA_API_KEY or openai package not found. Generator will be in mock mode.")
+        if OpenAI and self.api_key and self.api_key != "mock":
+            self.client = OpenAI(
+                base_url="https://integrate.api.nvidia.com/v1",
+                api_key=self.api_key
+            )
+        else:
+            self.client = None
 
     def generate_script(self, title, idea_or_text, duration_min=30, is_source_text=False):
         target_words = DURATION_TO_WORDS.get(duration_min, 4500)
         logger.info(f"Generating {duration_min}-min script (~{target_words} words) for '{title}'...")
         
+        if not self.api_key or self.api_key == "mock":
+            logger.info("NVIDIA_API_KEY is not configured; generating structured offline draft.")
+            return (
+                f"[NARRATION SCRIPT: {title}]\n\n"
+                f"They told us never to explore the lower chambers [sigh]. But curiosity is a persistent trap.\n"
+                f"[PAUSE] Every sound in the corridor echoed like a distant warning.\n"
+                f"Estimated target wordcount: {target_words} words for {duration_min} minutes.\n"
+                f"Source premise: {idea_or_text[:100]}...\n"
+                f"[gasp] And then, the door clicked shut from the outside."
+            )
+
         if duration_min >= 20:
             return self._generate_script_in_parts(title, idea_or_text, target_words, is_source_text)
             
