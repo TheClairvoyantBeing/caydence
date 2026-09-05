@@ -1,4 +1,4 @@
-﻿# NeuroVox
+# VoxStudio
 
 > **Autonomous Generative Audio Drama & Zero-Shot Voice Cloning Suite**
 
