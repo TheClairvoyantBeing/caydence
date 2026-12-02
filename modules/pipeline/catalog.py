@@ -14,9 +14,9 @@ class StoryType:
     """Hardcoded Three-Tier Production Taxonomy for Caydence Stories."""
     TYPE_1 = "Type 1"  # Normal / Solo-Narrator Confession & Story (50+ min)
     TYPE_2 = "Type 2"  # Multi-People Cinematic Audio Drama (stems, cues, spatial FX)
-    TYPE_3 = "Type 3"  # Reserved (Custom user format)
+    TYPE_3 = "Type 3"  # Department of Unlisted Assets (DUA Case Files)
 
-    ALL_TYPES = [TYPE_1, TYPE_2]
+    ALL_TYPES = [TYPE_1, TYPE_2, TYPE_3]
 
     @classmethod
     def normalize(cls, val):
@@ -117,7 +117,129 @@ TYPE_2_REGISTRY = {
     }
 }
 
-TYPE_3_REGISTRY = {}
+# Hardcoded Curated Registry for Type 3 (The Department of Unlisted Assets - DUA Case Files - 50+ min)
+TYPE_3_REGISTRY = {
+    1: {
+        "title": "Case 401: The Blackwood Sinkhole",
+        "slug": "Case401TheBlackwoodSinkhole",
+        "gender": "male",
+        "type": StoryType.TYPE_3,
+        "hook": "When a limestone quarry in rural Pennsylvania collapses to expose a perfectly cylindrical vertical shaft marked with repeating Roman numerals, DUA Field Agent Miller and Archivist Vance deploy with acoustic reel-to-reel recorders to document the subterranean void before municipal surveyors find it.",
+        "cast": ["agent_miller", "archivist_vance", "foreman_quarry"]
+    },
+    2: {
+        "title": "Case 402: The Unrecorded Room",
+        "slug": "Case402TheUnrecordedRoom",
+        "gender": "female",
+        "type": StoryType.TYPE_3,
+        "hook": "During renovations of a 1910 county courthouse, an architect detects a 400-square-foot void between exterior masonry and structural blueprints; DUA agents breach the wall to find a furnished room with warm coffee and a radio playing broadcasts from 1954.",
+        "cast": ["agent_vance", "surveyor_davies", "architect_ross"]
+    },
+    3: {
+        "title": "Case 403: The Cold Spring Wiretaps",
+        "slug": "Case403TheColdSpringWiretaps",
+        "gender": "male",
+        "type": StoryType.TYPE_3,
+        "hook": "A county telephone exchange intercepts steady conversations between private numbers disconnected thirty years ago; DUA wiretap logs reveal the voices are describing the current, private real-time movements of residents sleeping in the town.",
+        "cast": ["analyst_briggs", "agent_miller", "operator_hannah"]
+    },
+    4: {
+        "title": "Case 404: The Well of Saint Jude",
+        "slug": "Case404TheWellOfSaintJude",
+        "gender": "female",
+        "type": StoryType.TYPE_3,
+        "hook": "DUA medical investigator Dr. Hargrave arrives in an isolated mountain village where municipal tap water has thickened to the viscosity of mineral oil, discovering rapid bone crystallization among residents who drank from the town well.",
+        "cast": ["dr_hargrave", "agent_miller", "parish_priest"]
+    },
+    5: {
+        "title": "Case 405: The Mirror in Cell 19",
+        "slug": "Case405TheMirrorInCell19",
+        "gender": "male",
+        "type": StoryType.TYPE_3,
+        "hook": "In a shuttered maximum security prison, the polished steel mirror in solitary cell 19 reflects the room with an exact 4-second delay; audio interrogation logs reveal an inmate whose reflection refused to follow his physical movements.",
+        "cast": ["inquisitor_thorne", "warden_graves", "inmate_19"]
+    },
+    6: {
+        "title": "Case 406: The Vanishing 4:15",
+        "slug": "Case406TheVanishing415",
+        "gender": "female",
+        "type": StoryType.TYPE_3,
+        "hook": "A commuter train engine and three passenger cars disappear from upstate rail line every Tuesday at 4:15 AM without tripping signals, only for its whistle to be recorded echoing over empty cornfields where tracks were dismantled fifty years earlier.",
+        "cast": ["agent_vance", "operator_jenkins", "stationmaster"]
+    },
+    7: {
+        "title": "Case 407: The Hollow Forest Survey",
+        "slug": "Case407TheHollowForestSurvey",
+        "gender": "male",
+        "type": StoryType.TYPE_3,
+        "hook": "A geodetic survey team investigates a 12-square-mile tract of Maine timberland where environmental sound drops by 45 decibels, discovering centuries-old hemlocks with completely hollowed trunks functioning as organic acoustic resonance chambers.",
+        "cast": ["surveyor_davies", "agent_miller", "botanist_reed"]
+    },
+    8: {
+        "title": "Case 408: The 1974 Civil Defense Broadcast",
+        "slug": "Case408The1974CivilBroadcast",
+        "gender": "female",
+        "type": StoryType.TYPE_3,
+        "hook": "A rural UHF relay tower repeatedly transmits an automated civil defense emergency evacuation order recorded in 1974 for a catastrophic event that the federal government officially logged as a routine fifteen-minute thunderstorm.",
+        "cast": ["analyst_briggs", "archivist_vance", "engineer_clark"]
+    },
+    9: {
+        "title": "Case 409: The Wax Cylinder Inquest",
+        "slug": "Case409TheWaxCylinderInquest",
+        "gender": "male",
+        "type": StoryType.TYPE_3,
+        "hook": "DUA Archivist Vance unseals an uncataloged 1898 Edison wax cylinder recorded inside a private sanitarium; anyone who listens to the needle tracking across the grooves loses all short-term memories of the preceding two hours.",
+        "cast": ["archivist_vance", "inquisitor_thorne", "dr_asylum"]
+    },
+    10: {
+        "title": "Case 410: The Breach at Sub-Basement 6",
+        "slug": "Case410TheBreachAtSubBasement6",
+        "gender": "male",
+        "type": StoryType.TYPE_3,
+        "hook": "When a regional grid failure cuts secondary auxiliary power to DUA's central storage facility in Maryland, pneumatic seals on containment vaults 401 through 409 depressurize, forcing surviving personnel to execute the 1952 Acoustic Lockdown Protocol in complete darkness.",
+        "cast": ["director_redfield", "agent_miller", "archivist_vance", "dr_hargrave"]
+    },
+    11: {
+        "title": "Case 411: The Unmapped Beacon of Cape Despair",
+        "slug": "Case411TheUnmappedBeaconOfCapeDespair",
+        "gender": "female",
+        "type": StoryType.TYPE_3,
+        "hook": "An offshore granite lighthouse decommissioned in 1938 begins emitting focused ultraviolet light pulses visible only on naval radar, transmitting Morse code maritime coordinates for a cargo freighter that ran aground in 1886.",
+        "cast": ["agent_vance", "navigator_crawford", "keeper_alden"]
+    },
+    12: {
+        "title": "Case 412: The Blackwood Microfilm Archive",
+        "slug": "Case412TheBlackwoodMicrofilmArchive",
+        "gender": "male",
+        "type": StoryType.TYPE_3,
+        "hook": "A university archivist discovers three unlabeled spools of 16mm microfilm in an off-limits sub-basement vault; whenever viewed on the projector, the scanned newspapers depict obituary notices for people currently alive in the reading room.",
+        "cast": ["archivist_vance", "agent_miller", "librarian_hollis"]
+    },
+    13: {
+        "title": "Case 413: The Silent Frequency of Tower 9",
+        "slug": "Case413TheSilentFrequencyOfTower9",
+        "gender": "female",
+        "type": StoryType.TYPE_3,
+        "hook": "A high-altitude forest service fire lookout tower in the Cascades reports hearing steady telephone dial tones and human breathing from its unpowered lightning rod during severe electrical storms.",
+        "cast": ["agent_vance", "ranger_keller", "technician_morse"]
+    },
+    14: {
+        "title": "Case 414: The 03:00 Sub-Surface Seismic Record",
+        "slug": "Case414The0300SubSurfaceSeismicRecord",
+        "gender": "male",
+        "type": StoryType.TYPE_3,
+        "hook": "Seismographs across three Appalachian research stations register identical rhythmic micro-tremors every night at precisely 03:00 AM, matching the acoustic tempo of a massive human heartbeat located 4,000 feet beneath granite bedrock.",
+        "cast": ["agent_miller", "geophysicist_stone", "director_redfield"]
+    },
+    15: {
+        "title": "Case 415: The Unopened Safe of Room 104",
+        "slug": "Case415TheUnopenedSafeOfRoom104",
+        "gender": "female",
+        "type": StoryType.TYPE_3,
+        "hook": "In a sealed wing of an abandoned 1930s sanitarium slated for demolition, a floor-mounted iron safe cannot be drilled or moved; stethoscope analysis reveals steady rotary phone ringing and an operator's voice whispering from inside the steel chamber.",
+        "cast": ["agent_vance", "inquisitor_thorne", "demolition_foreman"]
+    }
+}
 
 # Curated Primary 20 Stories from story_ideas.txt with explicit gender & slugs (Type 1)
 STORY_REGISTRY = {
