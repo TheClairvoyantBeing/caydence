@@ -258,3 +258,7 @@ The development of **Caydence** stands on the shoulders of remarkable open-sourc
 * **[FFmpeg Project](https://ffmpeg.org/)** & **[libsndfile](https://github.com/libsndfile/libsndfile)**: The irreplaceable backbone of professional broadcast audio transcoding.
 * **Spotify for Creators & Podcast Communities**: For ongoing research into audience retention, chapter indexing, and audio drama discoverability.
 * **The Internet Fiction, NoSleep & Creepypasta Communities**: For inventing modern serialized digital audio drama storytelling.
+
+## Repository Lineage
+
+This is the canonical audio-synthesis repository, consolidating earlier prototypes: `Cadence` (refactored cleanly without historical binary pack bloat), `voxstudio` (`legacy/voxstudio/`), and `Wisper` (`pipelines/youtube_story/`).
