@@ -1,0 +1,27 @@
+.env
+venv/
+__pycache__/
+*.pyc
+pipeline.log
+projects/
+scraped/
+temp_*.wav
+audio.wav
+*.wav
+discovery_results.json
+
+# Standard repository hygiene
+.idea/
+.vscode/
+*.py[cod]
+node_modules/
+dist/
+build/
+out/
+target/
+coverage/
+htmlcov/
+.venv/
+env/
+.env.*
+reviews.md
