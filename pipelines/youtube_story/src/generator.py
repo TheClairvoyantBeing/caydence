@@ -112,7 +112,7 @@ class ScriptGenerator:
             return full_content
         except Exception as e:
             logger.error(f"Stream generation failed: {e}")
-            return f"Error: {e}"
+            raise RuntimeError(f"Stream generation failed: {e}") from e
 
     def _generate_script_in_parts(self, title, idea_or_text, target_words, is_source_text):
         sections = [

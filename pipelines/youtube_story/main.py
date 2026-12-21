@@ -10,20 +10,9 @@ from src.synthesizer import VoiceSynthesizer
 from src.utils import logger, ensure_dir, load_dotenv
 
 def check_environment():
-    """Enterprise-grade env validation and auto-venv switch."""
-    # 1. Check if we are already in the venv
-    if "venv" not in sys.prefix.lower():
-        venv_python = os.path.join(os.getcwd(), "venv", "Scripts", "python.exe")
-        if os.path.exists(venv_python):
-            logger.info("📡 Non-venv execution detected. Intercepting and restarting via local venv...")
-            # Re-run the current script using the venv python
-            subprocess.run([venv_python] + sys.argv)
-            sys.exit(0)
-    
-    # 2. Hard version check
-    if sys.version_info.major != 3 or sys.version_info.minor != 11:
-        print(f"❌ CRITICAL ERROR: Python 3.11 is required. You are using {sys.version.split()[0]}.")
-        print("Please run: ./setup.bat and ensure you use the 'venv'.")
+    """Validate supported Python version (3.10+) without forcing Windows venv paths."""
+    if sys.version_info < (3, 10):
+        print(f"ERROR: Python 3.10+ is required. You are using {sys.version.split()[0]}.")
         sys.exit(1)
 
 def process_single_task(manager, generator, synthesizer, title, idea_or_text, duration, gender, is_manual_script=False):
@@ -39,8 +28,8 @@ def process_single_task(manager, generator, synthesizer, title, idea_or_text, du
         else:
             print(f"\n🧠 [AUTONOMOUS] Generating script for: {title}")
             script = generator.generate_script(title, idea_or_text, duration_min=duration)
-            if not script or "Error" in script:
-                raise Exception("Nemotron script generation failed.")
+            if not script or not script.strip():
+                raise RuntimeError("Nemotron script generation returned empty output.")
         
         with open(os.path.join(path, "script.txt"), "w", encoding="utf-8") as f:
             f.write(script)
@@ -156,8 +145,12 @@ def main():
         if not project: return
         file_map = {"script": "script.txt", "metadata": "metadata.json", "description": "description.txt"}
         path = os.path.join(project['path'], file_map[args.file])
-        if sys.platform == "win32": os.startfile(path)
-        else: subprocess.run(["open", path])
+        if sys.platform == "win32":
+            os.startfile(path)
+        elif sys.platform == "darwin":
+            subprocess.run(["open", path], check=False)
+        else:
+            subprocess.run(["xdg-open", path], check=False)
 
 if __name__ == "__main__":
     main()

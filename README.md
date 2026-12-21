@@ -187,9 +187,6 @@ caydence-pipeline --type "Type 1" --start 1 --end 10 --output-dir "D:/Production
 
 ```
 Caydence/
-├── .agents/
-│   └── rules/                  # Active AI agent rules for IDE pair-programming
-│       └── audio_production_rules.md
 ├── .github/
 │   └── workflows/
 │       └── package-release.yml # Automated CI/CD, wheel build, GHCR Docker, and Windows EXE
@@ -259,6 +256,10 @@ The development of **Caydence** stands on the shoulders of remarkable open-sourc
 * **Spotify for Creators & Podcast Communities**: For ongoing research into audience retention, chapter indexing, and audio drama discoverability.
 * **The Internet Fiction, NoSleep & Creepypasta Communities**: For inventing modern serialized digital audio drama storytelling.
 
-## Repository Lineage
+## Repository Lineage & Licensing Notes
 
 This is the canonical audio-synthesis repository, consolidating earlier prototypes: `Cadence` (refactored cleanly without historical binary pack bloat), `voxstudio` (`legacy/voxstudio/`), and `Wisper` (`pipelines/youtube_story/`).
+
+- **Edge-TTS Usage Note:** As documented in [`assets/voices/LICENSES.md`](assets/voices/LICENSES.md), Microsoft neural voices via `edge-tts` are intended for non-commercial research, prototyping, and pilot demos. Use licensed providers (Kokoro-82M Apache 2.0, Azure Speech HD, ElevenLabs, or CC0 voices) for commercial publishing.
+- **Perth Watermarking:** `_ensure_perth_works()` fails closed if the native Perth watermarker is unavailable; set `CAYDENCE_ALLOW_UNWATERMARKED=1` only for explicit local debugging.
+- **Legacy `voxstudio` Prototype (`legacy/voxstudio/`):** Preserved strictly for historical lineage; `neurovox/` is a lightweight stdlib-only prototype stub and does not implement real F5-TTS/Chatterbox-TTS synthesis or EBU R128 mastering.

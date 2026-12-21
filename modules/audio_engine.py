@@ -46,20 +46,38 @@ TARGET_LUFS = -16.0
 TARGET_PEAK_DBTP = -1.0
 
 
+PERTH_WATERMARK_ACTIVE = True
+
+
 class _NullWatermarker:
-    """Drop-in replacement for the perth watermarker when native extension is unavailable."""
+    """Explicit opt-in fallback when native perth watermarker extension is unavailable."""
     def apply_watermark(self, wav, sample_rate=None):
         return wav
 
 
 def _ensure_perth_works():
-    """Ensures Perth watermark doesn't crash on Windows."""
+    """Verify Perth watermarker availability; fail closed unless CAYDENCE_ALLOW_UNWATERMARKED=1."""
+    global PERTH_WATERMARK_ACTIVE
     try:
         import perth
         perth.PerthImplicitWatermarker()
+        PERTH_WATERMARK_ACTIVE = True
         return
     except Exception as exc:
-        logger.warning("Perth watermarker unavailable; falling back to null watermarker: %s", exc)
+        if os.getenv("CAYDENCE_ALLOW_UNWATERMARKED", "").strip() != "1":
+            PERTH_WATERMARK_ACTIVE = False
+            logger.warning(
+                "Perth watermarker unavailable (%s). Failing closed; set CAYDENCE_ALLOW_UNWATERMARKED=1 to allow unwatermarked output.",
+                exc,
+            )
+            raise RuntimeError(
+                "Perth watermarker unavailable. Install perth or explicitly set CAYDENCE_ALLOW_UNWATERMARKED=1."
+            ) from exc
+        PERTH_WATERMARK_ACTIVE = False
+        logger.warning(
+            "CAYDENCE_ALLOW_UNWATERMARKED=1 set: proceeding WITHOUT Perth watermarking (%s).",
+            exc,
+        )
 
     try:
         import perth
