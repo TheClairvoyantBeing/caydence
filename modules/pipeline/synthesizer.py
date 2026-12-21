@@ -6,11 +6,14 @@ Handles gender-matched neural TTS, resilient chunk caching, 48 kHz float32 audio
 and broadcast mastering (-16 LUFS, -1 dBTP true-peak).
 """
 
+import logging
 import os
 import sys
 import shutil
 import asyncio
 import soundfile as sf
+
+logger = logging.getLogger(__name__)
 from ..audio_engine import AudioBuffer, AudioMasteringConsole, TARGET_SAMPLE_RATE
 
 try:
@@ -99,8 +102,8 @@ class AudioSynthesizer:
                         if os.path.exists(chunk_file):
                             try:
                                 os.remove(chunk_file)
-                            except OSError:
-                                pass
+                            except OSError as exc:
+                                logger.warning("Failed to remove partial chunk %s: %s", chunk_file, exc)
                         await asyncio.sleep(attempt * 2)
 
                 if not success:
@@ -196,8 +199,8 @@ class AudioSynthesizer:
         try:
             with open(cue_json, "w", encoding="utf-8") as f:
                 json.dump(timeline, f, indent=2)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Failed to write cue sheet %s: %s", cue_json, exc)
 
         duration_min = results.get("duration_sec", 0.0) / 60.0
         size_mb = os.path.getsize(master_path) / (1024 * 1024) if master_path and os.path.exists(master_path) else 0.0
@@ -405,8 +408,8 @@ class AudioSynthesizer:
                 except Exception:
                     try:
                         os.remove(chunk_file)
-                    except OSError:
-                        pass
+                    except OSError as exc:
+                        logger.warning("Failed to remove corrupt cached chunk %s: %s", chunk_file, exc)
 
             max_retries = 6
             for attempt in range(1, max_retries + 1):
@@ -426,8 +429,8 @@ class AudioSynthesizer:
                         if os.path.exists(chunk_file):
                             try:
                                 os.remove(chunk_file)
-                            except OSError:
-                                pass
+                            except OSError as exc:
+                                logger.warning("Failed to remove partial chunk %s: %s", chunk_file, exc)
                         await asyncio.sleep(attempt * 2)
 
             raise RuntimeError(f"Type 3 TTS Chunk {idx}/{len(chunks)} failed after {max_retries} attempts.")
@@ -542,5 +545,5 @@ class AudioSynthesizer:
             try:
                 if os.path.isfile(fp):
                     os.remove(fp)
-            except OSError:
-                pass
+            except OSError as exc:
+                logger.warning("Failed to remove temp file %s: %s", fp, exc)

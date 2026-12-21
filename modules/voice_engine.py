@@ -17,12 +17,15 @@ Features:
 - Backwards compatible with legacy Caydence `VoiceEngine` methods.
 """
 
+import logging
 import os
 import yaml
 import tempfile
 import numpy as np
 import scipy.signal as signal
 from abc import ABC, abstractmethod
+
+logger = logging.getLogger(__name__)
 
 try:
     import pyworld as pw
@@ -100,8 +103,8 @@ class EdgeTTSVoiceProvider(VoiceProvider):
             if os.path.exists(temp_mp3):
                 try:
                     os.remove(temp_mp3)
-                except OSError:
-                    pass
+                except OSError as exc:
+                    logger.warning("Failed to remove temporary file %s: %s", temp_mp3, exc)
 
 
 class KokoroVoiceProvider(VoiceProvider):

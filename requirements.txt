@@ -9,7 +9,7 @@ python-dotenv>=1.0.0
 
 # --- TTS & Voice Engines ---
 edge-tts>=6.0.0
-chatterbox-tts>=0.1.7; sys_platform != "win32" or implementation_name == "cpython"
+chatterbox-tts>=0.1.7; sys_platform != "win32"
 torch>=2.0.0
 torchaudio>=2.0.0
 

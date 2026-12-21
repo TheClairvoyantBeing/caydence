@@ -1,13 +1,16 @@
 # main.py
+import logging
 import os
 import sys
+
+logger = logging.getLogger(__name__)
 
 if hasattr(sys.stdout, "reconfigure"):
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("Failed to reconfigure stdio encoding: %s", exc)
 
 import argparse
 from modules.utils import create_output_folder, convert_to_wav
@@ -25,8 +28,8 @@ def cleanup_empty_folders(root):
         if not dir_names and not file_names:
             try:
                 os.rmdir(dir_path)
-            except OSError:
-                pass
+            except OSError as exc:
+                logger.warning("Failed to remove empty directory %s: %s", dir_path, exc)
 
 def select_mode():
     """

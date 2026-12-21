@@ -3,6 +3,7 @@ Pipelined Producer-Consumer Orchestrator for Caydence Story Production.
 Coordinates foreground LLM scriptwriting and background sequential TTS audio synthesis.
 """
 
+import logging
 import os
 import sys
 import time
@@ -11,6 +12,8 @@ import threading
 import asyncio
 import re
 from datetime import datetime
+
+logger = logging.getLogger(__name__)
 
 from .catalog import StoryCatalog, StoryType
 from .scriptwriter import ScriptwriterEngine
@@ -46,8 +49,8 @@ class PipelinedOrchestrator:
             log_path = getattr(self, "log_file", None) or os.path.join(self.output_base, "production_pipeline.log")
             with open(log_path, "a", encoding="utf-8") as f:
                 f.write(formatted + "\n")
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Failed to append pipeline log entry: %s", exc)
 
     def is_story_complete(self, sid: int, story_type: str = None) -> bool:
         """Checks if a story already has a full valid master audio, story.txt, and story.md in its Type folder."""
@@ -139,8 +142,8 @@ class PipelinedOrchestrator:
                 try:
                     with open(story_txt, "r", encoding="utf-8") as f:
                         cached_text = f.read()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.warning("Failed to read cached story %s: %s", story_txt, exc)
             elif os.path.exists(story_md):
                 try:
                     with open(story_md, "r", encoding="utf-8") as f:
@@ -149,8 +152,8 @@ class PipelinedOrchestrator:
                             cached_text = raw_md.split("---", 1)[1].strip()
                         else:
                             cached_text = raw_md
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.warning("Failed to read cached markdown %s: %s", story_md, exc)
 
             if cached_text and len(cached_text.split()) >= 1000:
                 self.log(f"[CACHE HIT] [{stype}] Story #{sid} script already exists ({len(cached_text.split())} words). Queueing for audio synthesis!")
@@ -245,8 +248,8 @@ class PipelinedOrchestrator:
                         try:
                             with open(active_text, "r", encoding="utf-8") as f:
                                 record["words"] = len(f.read().split())
-                        except Exception:
-                            pass
+                        except Exception as exc:
+                            logger.warning("Failed to count words in %s: %s", active_text, exc)
 
                     active_wav = master_path if os.path.exists(master_path) else (wav_path if os.path.exists(wav_path) else None)
                     if active_wav and os.path.exists(active_wav):
@@ -313,8 +316,8 @@ class PipelinedOrchestrator:
                             with open(t, "r", encoding="utf-8") as f:
                                 words = len(f.read().split())
                                 break
-                        except Exception:
-                            pass
+                        except Exception as exc:
+                            logger.warning("Failed to read transcript %s: %s", t, exc)
                 
                 duration = 0.0
                 samplerate = 0
@@ -330,8 +333,8 @@ class PipelinedOrchestrator:
                         channels = info.channels
                         subtype = info.subtype
                         size = os.path.getsize(wav_path)
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        logger.warning("Failed to inspect audio metadata for %s: %s", wav_path, exc)
                 
                 item = {
                     "folder": os.path.basename(d),

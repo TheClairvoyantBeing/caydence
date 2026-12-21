@@ -1,6 +1,9 @@
+import logging
 import os
 import subprocess
 import re
+
+logger = logging.getLogger(__name__)
 
 
 def get_next_serialized_index(base_dir="Theoutput"):
@@ -17,8 +20,8 @@ def get_next_serialized_index(base_dir="Theoutput"):
                     idx = int(match.group(1))
                     if idx > max_idx:
                         max_idx = idx
-                except ValueError:
-                    pass
+                except ValueError as exc:
+                    logger.warning("Skipping non-numeric folder index in %s: %s", entry, exc)
     return max_idx + 1
 
 def create_serialized_output_folder(category="horror", name="TheHouse", base_dir="Theoutput"):

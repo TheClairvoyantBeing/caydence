@@ -29,8 +29,13 @@ RUN pip install --no-cache-dir --upgrade pip && \
 # Copy codebase
 COPY . /app/
 
-# Install caydence package in production mode
-RUN pip install --no-cache-dir .
+# Install caydence package in production mode and run as non-root user
+RUN pip install --no-cache-dir . && \
+    groupadd --system appgroup && \
+    useradd --system --gid appgroup --home-dir /app --shell /usr/sbin/nologin appuser && \
+    chown -R appuser:appgroup /app
+
+USER appuser
 
 # Default entrypoint runs the caydence CLI
 ENTRYPOINT ["caydence"]

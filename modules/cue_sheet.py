@@ -139,6 +139,95 @@ class AudioDramaProducer:
         self.spatial = spatial_mixer or SpatialMixer()
         self.mastering = AudioMasteringConsole()
 
+    def _resolve_sfx_buffer(self, tag: str):
+        """Maps an SFX tag string to a synthesized AudioBuffer, or None if unrecognized."""
+        sfx_map = (
+            (("GLASS", "SHATTER"), lambda: self.sound_engine.generate_glass_shatter()),
+            (("CABLE", "CRASH"), lambda: self.sound_engine.generate_cable_snap_and_crash()),
+            (("PHONE", "RING"), lambda: self.sound_engine.generate_rotary_telephone(rings=2)),
+            (("FIGHT", "STRUGGLE", "POUNDING"), lambda: self.sound_engine.generate_fight_impact()),
+            (("CHATTER", "WALLA"), lambda: self.sound_engine.generate_crowd_walla(duration_sec=4.5)),
+            (("IMPACT",), lambda: self.sound_engine.generate_object_impact("steel_on_glass")),
+        )
+        for keywords, factory in sfx_map:
+            if any(kw in tag for kw in keywords):
+                return factory()
+        return None
+
+    @staticmethod
+    def _parse_direction(direction_text: str) -> dict:
+        """Converts parenthetical direction text into rendering parameters."""
+        lower = (direction_text or "").lower()
+        if "whisper" in lower:
+            return {"intensity": 0.6, "volume_level": "whisper"}
+        if "shout" in lower or "panick" in lower:
+            return {"intensity": 0.6, "volume_level": "shout"}
+        return {"intensity": 0.6, "volume_level": "normal"}
+
+    async def _load_or_render_line(self, cache_file: str, char: str, text: str, direction: dict, log_msg: str = None):
+        """Loads a cached WAV dialogue line or renders and caches it with spatial reverb."""
+        if os.path.exists(cache_file) and os.path.getsize(cache_file) > 1000:
+            line_buf = AudioBuffer.from_file(cache_file)
+        else:
+            if log_msg:
+                print(log_msg, flush=True)
+            line_buf = await self.char_mgr.render_dialogue_line(char, text, direction)
+            line_buf.export(cache_file)
+        return self.spatial.apply_scene_reverb(line_buf, "sub_basement")
+
+    def _render_sfx_event(self, ev: dict, dialogue_stem: AudioBuffer, foley_stem: AudioBuffer, sr: int):
+        """Renders and overlays an SFX event onto the foley stem."""
+        sfx_buf = self._resolve_sfx_buffer(ev["tag"])
+        if sfx_buf is None:
+            return
+        sfx_buf = self.spatial.apply_scene_reverb(sfx_buf, "sub_basement")
+        foley_stem.overlay(sfx_buf, offset_sec=dialogue_stem.duration_sec)
+        dialogue_stem.concatenate(AudioBuffer.silent(0.4, sr), gap_sec=0.0)
+
+    async def _render_dialogue_event(self, ev: dict, idx: int, total: int, line_num: int, cache_dir: str, dialogue_stem: AudioBuffer):
+        """Renders a single dialogue cue and appends it to the dialogue stem."""
+        char = ev["character"]
+        text = ev["text"]
+        direction = self._parse_direction(ev.get("direction", ""))
+        cache_file = os.path.join(cache_dir, f"line_{line_num:04d}_{char.lower()[:8]}.wav")
+        log_msg = f"  [Cue {idx}/{total}] Rendering dialogue line {line_num}: {char} -> \"{text[:40]}...\""
+        line_buf = await self._load_or_render_line(cache_file, char, text, direction, log_msg=log_msg)
+        dialogue_stem.concatenate(line_buf, gap_sec=0.18)
+
+    async def _render_overlap_event(self, ev: dict, idx: int, total: int, line_num: int, cache_dir: str, dialogue_stem: AudioBuffer, sr: int) -> int:
+        """Renders staggered overlapping dialogue lines and appends the mix to dialogue_stem."""
+        overlap_lines = ev.get("lines", [])
+        overlap_buf = AudioBuffer.silent(0.2, sr)
+        print(f"  [Cue {idx}/{total}] Rendering overlap group ({len(overlap_lines)} lines)...", flush=True)
+        for o_idx, o_line in enumerate(overlap_lines):
+            line_num += 1
+            c_name = o_line["character"]
+            o_cache = os.path.join(cache_dir, f"line_{line_num:04d}_OVERLAP_{c_name.lower()[:8]}.wav")
+            direction = {"intensity": 0.85, "volume_level": "shout"}
+            o_buf = await self._load_or_render_line(o_cache, c_name, o_line["text"], direction)
+            overlap_buf.overlay(o_buf, offset_sec=o_idx * 0.28)
+        dialogue_stem.concatenate(overlap_buf, gap_sec=0.25)
+        return line_num
+
+    async def _dispatch_event(self, ev: dict, idx: int, total: int, line_num: int, cache_dir: str, dialogue_stem: AudioBuffer, foley_stem: AudioBuffer, sr: int) -> int:
+        """Dispatches one timeline event to the appropriate stem renderer."""
+        ev_type = ev["type"]
+        if ev_type == "scene_break":
+            dialogue_stem.concatenate(AudioBuffer.silent(1.2, sr), gap_sec=0.0)
+            return line_num
+        if ev_type == "sfx":
+            self._render_sfx_event(ev, dialogue_stem, foley_stem, sr)
+            return line_num
+        if ev_type == "dialogue":
+            line_num += 1
+            await self._render_dialogue_event(ev, idx, total, line_num, cache_dir, dialogue_stem)
+            return line_num
+        if ev_type == "overlap_group":
+            return await self._render_overlap_event(
+                ev, idx, total, line_num, cache_dir, dialogue_stem, sr
+            )
+        return line_num
+
     async def produce(self, timeline: dict, output_dir: str, cache_dir: str = None) -> dict:
         """
         Executes complete production run:
@@ -153,111 +242,26 @@ class AudioDramaProducer:
         foley_stem = AudioBuffer.silent(0.5, sr)
 
         print("[PRODUCER] Rendering dialogue and Foley cues...")
-
         events = timeline.get("events", [])
         line_num = 0
-
         for idx, ev in enumerate(events, 1):
-            ev_type = ev["type"]
-
-            if ev_type == "scene_break":
-                dialogue_stem.concatenate(AudioBuffer.silent(1.2, sr), gap_sec=0.0)
-                continue
-
-            elif ev_type == "sfx":
-                tag = ev["tag"]
-                cur_time = dialogue_stem.duration_sec
-                sfx_buf = None
-
-                if "GLASS" in tag or "SHATTER" in tag:
-                    sfx_buf = self.sound_engine.generate_glass_shatter()
-                elif "CABLE" in tag or "CRASH" in tag:
-                    sfx_buf = self.sound_engine.generate_cable_snap_and_crash()
-                elif "PHONE" in tag or "RING" in tag:
-                    sfx_buf = self.sound_engine.generate_rotary_telephone(rings=2)
-                elif "FIGHT" in tag or "STRUGGLE" in tag or "POUNDING" in tag:
-                    sfx_buf = self.sound_engine.generate_fight_impact()
-                elif "CHATTER" in tag or "WALLA" in tag:
-                    sfx_buf = self.sound_engine.generate_crowd_walla(duration_sec=4.5)
-                elif "IMPACT" in tag:
-                    sfx_buf = self.sound_engine.generate_object_impact("steel_on_glass")
-
-                if sfx_buf is not None:
-                    # Spatial positioning for SFX
-                    sfx_buf = self.spatial.apply_scene_reverb(sfx_buf, "sub_basement")
-                    foley_stem.overlay(sfx_buf, offset_sec=cur_time)
-                    # Insert small dramatic pause in dialogue stem
-                    dialogue_stem.concatenate(AudioBuffer.silent(0.4, sr), gap_sec=0.0)
-                continue
-
-            elif ev_type == "dialogue":
-                line_num += 1
-                char = ev["character"]
-                text = ev["text"]
-                direction = {"intensity": 0.6, "volume_level": "normal"}
-                if "whisper" in ev.get("direction", "").lower():
-                    direction["volume_level"] = "whisper"
-                elif "shout" in ev.get("direction", "").lower() or "panick" in ev.get("direction", "").lower():
-                    direction["volume_level"] = "shout"
-
-                cache_file = os.path.join(cache_dir, f"line_{line_num:04d}_{char.lower()[:8]}.wav")
-                if os.path.exists(cache_file) and os.path.getsize(cache_file) > 1000:
-                    line_buf = AudioBuffer.from_file(cache_file)
-                else:
-                    print(f"  [Cue {idx}/{len(events)}] Rendering dialogue line {line_num}: {char} -> \"{text[:40]}...\"", flush=True)
-                    line_buf = await self.char_mgr.render_dialogue_line(char, text, direction)
-                    line_buf.export(cache_file)
-
-                # Acoustic spatial placement
-                line_buf = self.spatial.apply_scene_reverb(line_buf, "sub_basement")
-
-                # Natural conversational gap (120-220ms, organic breath)
-                dialogue_stem.concatenate(line_buf, gap_sec=0.18)
-
-            elif ev_type == "overlap_group":
-                # Multi-character concurrent shouting
-                overlap_lines = ev.get("lines", [])
-                max_dur = 0.0
-                overlap_buf = AudioBuffer.silent(0.2, sr)
-
-                print(f"  [Cue {idx}/{len(events)}] Rendering overlap group ({len(overlap_lines)} lines)...", flush=True)
-                for o_idx, o_line in enumerate(overlap_lines):
-                    line_num += 1
-                    c_name = o_line["character"]
-                    o_text = o_line["text"]
-                    stagger_sec = o_idx * 0.28  # Staggered onset (280ms)
-
-                    o_cache = os.path.join(cache_dir, f"line_{line_num:04d}_OVERLAP_{c_name.lower()[:8]}.wav")
-                    if os.path.exists(o_cache) and os.path.getsize(o_cache) > 1000:
-                        o_buf = AudioBuffer.from_file(o_cache)
-                    else:
-                        o_buf = await self.char_mgr.render_dialogue_line(
-                            c_name, o_text, {"intensity": 0.85, "volume_level": "shout"}
-                        )
-                        o_buf.export(o_cache)
-
-                    o_buf = self.spatial.apply_scene_reverb(o_buf, "sub_basement")
-                    overlap_buf.overlay(o_buf, offset_sec=stagger_sec)
-                    max_dur = max(max_dur, stagger_sec + o_buf.duration_sec)
-
-                dialogue_stem.concatenate(overlap_buf, gap_sec=0.25)
+            line_num = await self._dispatch_event(
+                ev, idx, len(events), line_num, cache_dir, dialogue_stem, foley_stem, sr
+            )
 
         total_duration = max(dialogue_stem.duration_sec, foley_stem.duration_sec)
         print(f"[PRODUCER] Total production length: {total_duration:.1f}s ({total_duration/60.0:.2f} min).")
 
-        # Step 2: Ambience Bed Generation
         print("[PRODUCER] Generating 3-layer environmental soundscape...")
         ambience_stem = self.sound_engine.generate_ambience_bed("sub_basement", total_duration + 3.0)
 
-        # Step 3: Sidechain Ducking (Ducks bed 8-10 dB under dialogue)
         print("[PRODUCER] Applying dynamic sidechain ducking...")
         ambience_stem = self.spatial.sidechain_duck_ambience(ambience_stem, dialogue_stem, duck_gain_db=-9.0)
 
-        # Equalize stem lengths
         if foley_stem.duration_sec < total_duration:
-            foley_stem.overlay(AudioBuffer.silent(total_duration - foley_stem.duration_sec, sr), offset_sec=foley_stem.duration_sec)
+            pad_buf = AudioBuffer.silent(total_duration - foley_stem.duration_sec, sr)
+            foley_stem.overlay(pad_buf, offset_sec=foley_stem.duration_sec)
 
-        # Step 4: Export Stems
         print("[PRODUCER] Exporting independent audio stems...")
         diag_path = os.path.join(output_dir, "dialogue_stem.wav")
         foley_path = os.path.join(output_dir, "foley_stem.wav")
@@ -268,7 +272,6 @@ class AudioDramaProducer:
         foley_stem.export(foley_path)
         ambience_stem.export(amb_path)
 
-        # Step 5: Master Bus Mixdown
         print("[PRODUCER] Mixing down and mastering master.wav (-16 LUFS, -1 dBTP)...")
         master_buf = AudioBuffer.silent(total_duration, sr)
         master_buf.overlay(ambience_stem, offset_sec=0.0)
@@ -288,5 +291,5 @@ class AudioDramaProducer:
             "foley_path": foley_path,
             "ambience_path": amb_path,
             "duration_sec": total_duration,
-            "lufs": final_lufs
+            "lufs": final_lufs,
         }

@@ -13,10 +13,13 @@ Features:
 - Full backwards compatibility with legacy Caydence text cleaning and chunking.
 """
 
+import logging
 import os
 import re
 import numpy as np
 import soundfile as sf
+
+logger = logging.getLogger(__name__)
 
 try:
     import soxr
@@ -55,14 +58,14 @@ def _ensure_perth_works():
         import perth
         perth.PerthImplicitWatermarker()
         return
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("Perth watermarker unavailable; falling back to null watermarker: %s", exc)
 
     try:
         import perth
         perth.PerthImplicitWatermarker = _NullWatermarker
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("Could not patch perth.PerthImplicitWatermarker: %s", exc)
 
     try:
         import chatterbox.tts as _tts_mod
@@ -70,8 +73,8 @@ def _ensure_perth_works():
             _tts_mod.PerthImplicitWatermarker = _NullWatermarker
         if hasattr(_tts_mod, "perth"):
             _tts_mod.perth.PerthImplicitWatermarker = _NullWatermarker
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("Could not patch chatterbox watermarker hook: %s", exc)
 
 
 def clean_text_for_tts(text: str) -> str:
@@ -481,8 +484,8 @@ class AudioEngine:
             if os.path.exists(temp_mp3):
                 try:
                     os.remove(temp_mp3)
-                except OSError:
-                    pass
+                except OSError as exc:
+                    logger.warning("Failed to remove temporary file %s: %s", temp_mp3, exc)
 
     def generate_narration(self, text: str, reference_path: str, output_path: str) -> bool:
         """Main narration entry point for Caydence."""

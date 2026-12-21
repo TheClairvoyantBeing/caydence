@@ -4,18 +4,18 @@ Generated: `2026-09-05` | Status: `ACTIVELY MAINTAINED`
 
 ## Wisper (Autonomous YouTube Narration, Scripting & TTS Studio Pipeline)
 
-> **Overall Health & Maturity:** `100/100` — **Production Ready & Hardened**  
+> **Status:** Legacy historical note — **pending future deletion** (superseded by root `README.md` and `LICENSE`).  
 > **Architecture:** Modular content generation and audio narration pipeline featuring sequential project directory state machines (`ProjectManager`), NVIDIA Nemotron LLM scripting with offline fallbacks, duration-to-wordcount calibration, and Chatterbox-TTS synthesis.  
 > **Provenance:** Original Work | **Visibility:** `PUBLIC` | **Archived:** `No`
 
 ---
 
 ### 1. Repository Identity & Provenance
-- **Local Path:** `c:\Users\evion\OneDrive\Documents\thework\2\Wisper`
-- **GitHub Remote:** `https://github.com/TheClairvoyantBeing/Wisper`
-- **Core Purpose:** Enterprise-grade automation suite for drafting, validating, and synthesizing multi-part narration scripts for YouTube with paralinguistic audio cues.
+- **Local Path:** `<repo-root>/pipelines/youtube_story`
+- **GitHub Remote:** `https://github.com/TheClairvoyantBeing/caydence`
+- **Core Purpose:** Automation suite for drafting, validating, and synthesizing multi-part narration scripts for YouTube with paralinguistic audio cues.
 - **Languages:** Python, Shell/Batch
-- **License:** MIT License (`TheClairvoyantBeing`)
+- **License:** AGPL-3.0-or-later (`TheClairvoyantBeing`, matching root `LICENSE`)
 
 ---
 
@@ -41,6 +41,6 @@ Generated: `2026-09-05` | Status: `ACTIVELY MAINTAINED`
 | Narrative Generation | 100/100 | Duration-to-wordcount mapping with paralinguistic cues and offline drafts |
 | Testing & Verification | 100/100 | Automated unit tests passing with 100% success rate |
 | CI/CD & Automation | 100/100 | GitHub Actions workflow (`.github/workflows/ci.yml`) |
-| Governance & Licensing | 100/100 | MIT License attributed to `TheClairvoyantBeing` |
+| Governance & Licensing | AGPL-3.0-or-later | Aligned with root `LICENSE` (`TheClairvoyantBeing`) |
 
-**Overall Maturity: 100 / 100** (`Production Ready & Hardened`)
+*This legacy review file is retained in place and scheduled for removal in a follow-up cleanup.*

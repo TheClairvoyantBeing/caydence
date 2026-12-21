@@ -1,10 +1,14 @@
+import logging
 import os
 import re
+
+logger = logging.getLogger(__name__)
+
 try:
     from dotenv import load_dotenv
     load_dotenv()
-except ImportError:
-    pass
+except ImportError as exc:
+    logger.warning("python-dotenv not installed; skipping .env load: %s", exc)
 
 try:
     from openai import OpenAI
