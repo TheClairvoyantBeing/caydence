@@ -258,8 +258,8 @@ The development of **Caydence** stands on the shoulders of remarkable open-sourc
 
 ## Repository Lineage & Licensing Notes
 
-This is the canonical audio-synthesis repository, consolidating earlier prototypes: `Cadence` (refactored cleanly without historical binary pack bloat), `voxstudio` (`legacy/voxstudio/`), and `Wisper` (`pipelines/youtube_story/`).
+This is the canonical audio-synthesis repository, consolidating earlier prototypes: `Cadence` (refactored cleanly without historical binary pack bloat), `voxstudio` (archived in git history), and `Wisper` (`pipelines/youtube_story/`).
 
 - **Edge-TTS Usage Note:** As documented in [`assets/voices/LICENSES.md`](assets/voices/LICENSES.md), Microsoft neural voices via `edge-tts` are intended for non-commercial research, prototyping, and pilot demos. Use licensed providers (Kokoro-82M Apache 2.0, Azure Speech HD, ElevenLabs, or CC0 voices) for commercial publishing.
 - **Perth Watermarking:** `_ensure_perth_works()` fails closed if the native Perth watermarker is unavailable; set `CAYDENCE_ALLOW_UNWATERMARKED=1` only for explicit local debugging.
-- **Legacy `voxstudio` Prototype (`legacy/voxstudio/`):** Preserved strictly for historical lineage; `neurovox/` is a lightweight stdlib-only prototype stub and does not implement real F5-TTS/Chatterbox-TTS synthesis or EBU R128 mastering.
+- **Legacy `voxstudio` Prototype:** Removed from the working tree and preserved in git history for lineage; `neurovox/` was a lightweight stdlib-only prototype stub and did not implement real F5-TTS/Chatterbox-TTS synthesis or EBU R128 mastering.
