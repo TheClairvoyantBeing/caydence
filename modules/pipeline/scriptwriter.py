@@ -6,13 +6,17 @@ Uses NVIDIA Hosted LLM (Llama 3.2 / Nemotron) to craft long-form, highly engagin
 import os
 import re
 import time
+from typing import Any
 
 from dotenv import load_dotenv
 
 load_dotenv()
 
+OpenAI: Any
 try:
-    from openai import OpenAI
+    from openai import OpenAI as _OpenAI
+
+    OpenAI = _OpenAI
 except ImportError:
     OpenAI = None
 

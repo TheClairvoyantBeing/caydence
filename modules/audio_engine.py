@@ -16,29 +16,51 @@ Features:
 import logging
 import os
 import re
+from typing import Any
 
 import numpy as np
 import soundfile as sf
 
 logger = logging.getLogger(__name__)
 
+torch: Any
 try:
-    import torch
+    import torch as _torch
+
+    torch = _torch
 except ImportError:
     torch = None
 
+soxr: Any
 try:
-    import soxr
+    import soxr as _soxr
+
+    soxr = _soxr
 except ImportError:
     soxr = None
 
+pyln: Any
 try:
-    import pyloudnorm as pyln
+    import pyloudnorm as _pyln
+
+    pyln = _pyln
 except ImportError:
     pyln = None
 
+Pedalboard: Any
+BrickwallLimiter: Any
+HighpassFilter: Any
+Compressor: Any
 try:
-    from pedalboard import BrickwallLimiter, Compressor, HighpassFilter, Pedalboard
+    from pedalboard import BrickwallLimiter as _BrickwallLimiter
+    from pedalboard import Compressor as _Compressor
+    from pedalboard import HighpassFilter as _HighpassFilter
+    from pedalboard import Pedalboard as _Pedalboard
+
+    Pedalboard = _Pedalboard
+    BrickwallLimiter = _BrickwallLimiter
+    HighpassFilter = _HighpassFilter
+    Compressor = _Compressor
 except ImportError:
     Pedalboard = None
     BrickwallLimiter = None

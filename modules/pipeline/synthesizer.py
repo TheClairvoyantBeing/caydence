@@ -10,14 +10,18 @@ import asyncio
 import logging
 import os
 import shutil
+from typing import Any
 
 import soundfile as sf
 
 logger = logging.getLogger(__name__)
 from ..audio_engine import TARGET_SAMPLE_RATE, AudioBuffer, AudioMasteringConsole
 
+edge_tts: Any
 try:
-    import edge_tts
+    import edge_tts as _edge_tts
+
+    edge_tts = _edge_tts
 except ImportError:
     edge_tts = None
 

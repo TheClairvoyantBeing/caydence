@@ -42,7 +42,9 @@ class SoundDesignEngine:
             with open(self.config_path, "r", encoding="utf-8") as f:
                 self.config = yaml.safe_load(f) or {}
 
-    def _mono_to_stereo(self, left: np.ndarray, right: np.ndarray = None, decorrelate: bool = True) -> AudioBuffer:
+    def _mono_to_stereo(
+        self, left: np.ndarray, right: np.ndarray | None = None, decorrelate: bool = True
+    ) -> AudioBuffer:
         left = left.astype(np.float32)
         if right is None:
             if decorrelate:

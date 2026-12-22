@@ -13,11 +13,28 @@ Features:
   - Panic scene density management (max 2 intelligible foreground voices, rest filtered as walla).
 """
 
+from typing import Any
+
 import numpy as np
 import scipy.signal as signal
 
+Pedalboard: Any
+Reverb: Any
+HighpassFilter: Any
+LowpassFilter: Any
+PeakFilter: Any
 try:
-    from pedalboard import HighpassFilter, LowpassFilter, PeakFilter, Pedalboard, Reverb
+    from pedalboard import HighpassFilter as _HighpassFilter
+    from pedalboard import LowpassFilter as _LowpassFilter
+    from pedalboard import PeakFilter as _PeakFilter
+    from pedalboard import Pedalboard as _Pedalboard
+    from pedalboard import Reverb as _Reverb
+
+    Pedalboard = _Pedalboard
+    Reverb = _Reverb
+    HighpassFilter = _HighpassFilter
+    LowpassFilter = _LowpassFilter
+    PeakFilter = _PeakFilter
 except ImportError:
     Pedalboard = None
     Reverb = None
@@ -116,7 +133,7 @@ class SpatialMixer:
         mid_hz = eq_cfg.get("mid_cut_hz", 1500.0)
 
         if Pedalboard is not None and PeakFilter is not None:
-            filters = []
+            filters: list[Any] = []
             if mid_gain != 0.0:
                 filters.append(PeakFilter(cutoff_frequency_hz=mid_hz, gain_db=mid_gain, q=1.5))
             if filters:

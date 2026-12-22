@@ -1,6 +1,7 @@
 import logging
 import os
 import re
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -10,8 +11,11 @@ try:
 except ImportError as exc:
     logger.warning("python-dotenv not installed; skipping .env load: %s", exc)
 
+OpenAI: Any
 try:
-    from openai import OpenAI
+    from openai import OpenAI as _OpenAI
+
+    OpenAI = _OpenAI
 except ImportError:
     OpenAI = None
 
