@@ -18,12 +18,11 @@ Features:
 
 import os
 import re
-from .audio_engine import (
-    AudioBuffer, AudioMasteringConsole, TARGET_SAMPLE_RATE, TARGET_LUFS
-)
-from .voice_engine import CharacterVoiceManager
+
+from .audio_engine import TARGET_LUFS, TARGET_SAMPLE_RATE, AudioBuffer, AudioMasteringConsole
 from .sound_design import SoundDesignEngine
 from .spatial_mix import SpatialMixer
+from .voice_engine import CharacterVoiceManager
 
 CHARACTER_HEADER_RE = re.compile(r"^([A-Z0-9_\s\-\.]+?)\s*\(([^)]+)\)", re.IGNORECASE)
 STAGE_DIR_RE = re.compile(r"\([^\)]*\)")
@@ -46,7 +45,7 @@ class CueSheetParser:
 
         events = []
         in_overlap = False
-        overlap_lines = []
+        overlap_lines: list[dict] = []
         current_char = None
         current_dir = ""
         accumulated_text = []
@@ -164,7 +163,7 @@ class AudioDramaProducer:
             return {"intensity": 0.6, "volume_level": "shout"}
         return {"intensity": 0.6, "volume_level": "normal"}
 
-    async def _load_or_render_line(self, cache_file: str, char: str, text: str, direction: dict, log_msg: str = None):
+    async def _load_or_render_line(self, cache_file: str, char: str, text: str, direction: dict, log_msg: str | None = None):
         """Loads a cached WAV dialogue line or renders and caches it with spatial reverb."""
         if os.path.exists(cache_file) and os.path.getsize(cache_file) > 1000:
             line_buf = AudioBuffer.from_file(cache_file)
@@ -228,7 +227,7 @@ class AudioDramaProducer:
             )
         return line_num
 
-    async def produce(self, timeline: dict, output_dir: str, cache_dir: str = None) -> dict:
+    async def produce(self, timeline: dict, output_dir: str, cache_dir: str | None = None) -> dict:
         """
         Executes complete production run:
         Renders dialogue stem, foley stem, ambience bed stem, and final master mix.

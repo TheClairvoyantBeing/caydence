@@ -5,15 +5,15 @@ output directory generation, duration heuristics, and watermarker patching.
 """
 
 import os
-import sys
 import shutil
+import sys
 import tempfile
 import unittest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from modules.audio_engine import clean_text_for_tts, _NullWatermarker
-from modules.utils import create_output_folder, get_audio_duration, convert_to_wav
+from modules.audio_engine import _NullWatermarker, clean_text_for_tts
+from modules.utils import convert_to_wav, create_output_folder, get_audio_duration
 
 
 class TestVoxCloneEngine(unittest.TestCase):
@@ -113,7 +113,7 @@ class TestVoxCloneEngine(unittest.TestCase):
             os.makedirs(non_empty, exist_ok=True)
             with open(os.path.join(non_empty, "keep.txt"), "w") as f:
                 f.write("content")
-            
+
             cleanup_empty_folders(temp_dir)
             self.assertFalse(os.path.exists(empty_sub))
             self.assertTrue(os.path.exists(os.path.join(non_empty, "keep.txt")))

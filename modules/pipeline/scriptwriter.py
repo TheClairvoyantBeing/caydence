@@ -5,8 +5,8 @@ Uses NVIDIA Hosted LLM (Llama 3.2 / Nemotron) to craft long-form, highly engagin
 
 import os
 import re
-import sys
 import time
+
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -118,7 +118,7 @@ class ScriptwriterEngine:
         )
         self.log = logger or print
 
-    def get_chapter_spec(self, story_type: str = None) -> list:
+    def get_chapter_spec(self, story_type: str | None = None) -> list:
         stype = str(story_type or "").lower()
         if "2" in stype:
             return self.TYPE_2_CHAPTERS

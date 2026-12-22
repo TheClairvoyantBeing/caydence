@@ -374,70 +374,50 @@ class StoryCatalog:
         words = clean.split()
         return "".join(w.capitalize() for w in words[:6])
 
+    @staticmethod
+    def _resolve_narrator(gender: str | None, sid_num: int) -> str:
+        male_voices = ["en-US-BrianNeural", "en-US-SteffanNeural", "en-CA-LiamNeural"]
+        female_voices = ["en-US-JennyNeural", "en-US-AnaNeural"]
+        pool = female_voices if (gender or "male").lower() == "female" else male_voices
+        return pool[(sid_num // 2) % len(pool)]
+
     @classmethod
-    def get_story(cls, sid: int, story_type: str = None) -> dict:
-        """Returns normalized metadata dictionary for a given story ID and type."""
-        norm_type = StoryType.normalize(story_type) if story_type else None
-
-        # Approved Voice Pools (User Selected)
-        MALE_VOICES = ["en-US-BrianNeural", "en-US-SteffanNeural", "en-CA-LiamNeural"]
-        FEMALE_VOICES = ["en-US-JennyNeural", "en-US-AnaNeural"]
-
-        def _resolve_narrator(g, sid_num):
-            g_clean = (g or "male").lower()
-            if g_clean == "female":
-                return FEMALE_VOICES[(sid_num // 2) % len(FEMALE_VOICES)]
-            else:
-                return MALE_VOICES[(sid_num // 2) % len(MALE_VOICES)]
-
-        # Check Type 2 registry if requested or if sid matches Type 2
-        if norm_type == StoryType.TYPE_2:
-            if sid in TYPE_2_REGISTRY:
-                data = TYPE_2_REGISTRY[sid].copy()
-                data["sid"] = sid
-                data["type"] = StoryType.TYPE_2
-                data["voice"] = _resolve_narrator(data.get("gender"), sid)
-                return data
-            # Fallback to adapting base story into a Type 2 drama
-            base = cls.get_story(sid, story_type=StoryType.TYPE_1)
-            base["type"] = StoryType.TYPE_2
-            base["voice"] = _resolve_narrator(base.get("gender"), sid)
-            return base
-
-        # Type 3 (The Department of Unlisted Assets - DUA Case Files)
-        if norm_type == StoryType.TYPE_3:
-            if sid in TYPE_3_REGISTRY:
-                data = TYPE_3_REGISTRY[sid].copy()
-                data["sid"] = sid
-                data["type"] = StoryType.TYPE_3
-                data["voice"] = _resolve_narrator(data.get("gender"), sid)
-                return data
-            base = cls.get_story(sid, story_type=StoryType.TYPE_1)
-            base["type"] = StoryType.TYPE_3
-            base["voice"] = _resolve_narrator(base.get("gender"), sid)
-            return base
-
-        # Default: Type 1 Lookup
+    def _lookup_base_story(cls, sid: int) -> dict | None:
         if sid in STORY_REGISTRY:
-            data = STORY_REGISTRY[sid].copy()
-            data["sid"] = sid
-            data["type"] = StoryType.TYPE_1
-            data["voice"] = _resolve_narrator(data.get("gender"), sid)
-            return data
-
-        # If not in curated 20, dynamically parse from story_ideas.txt
+            return dict(STORY_REGISTRY[sid])
         all_stories = cls.load_catalog_file()
         if sid in all_stories:
-            data = all_stories[sid].copy()
-            data["sid"] = sid
-            data["type"] = StoryType.TYPE_1
-            data["voice"] = _resolve_narrator(data.get("gender"), sid)
-            return data
+            return dict(all_stories[sid])
+        return None
+
+    @classmethod
+    def _finalize_story(cls, sid: int, data: dict, resolved_type: str) -> dict:
+        entry: dict = dict(data)
+        entry["sid"] = sid
+        entry["type"] = resolved_type
+        entry["voice"] = cls._resolve_narrator(entry.get("gender"), sid)
+        return entry
+
+    @classmethod
+    def get_story(cls, sid: int, story_type: str | None = None) -> dict:
+        """Returns normalized metadata dictionary for a given story ID and type."""
+        norm_type = StoryType.normalize(story_type) if story_type else StoryType.TYPE_1
+        typed_registries: dict[str, dict[int, dict]] = {
+            StoryType.TYPE_2: TYPE_2_REGISTRY,
+            StoryType.TYPE_3: TYPE_3_REGISTRY,
+        }
+        registry = typed_registries.get(norm_type)
+        if registry is not None and sid in registry:
+            return cls._finalize_story(sid, registry[sid], norm_type)
+
+        base = cls._lookup_base_story(sid)
+        if base is not None:
+            return cls._finalize_story(sid, base, norm_type)
 
         raise KeyError(f"Story ID #{sid} not found in master catalog.")
 
     @classmethod
-    def get_catalog_size(cls, story_type: str = None) -> int:
+    def get_catalog_size(cls, story_type: str | None = None) -> int:
         """Returns the registered number of curated stories for a given tier."""
         norm = StoryType.normalize(story_type) if story_type else None
         if norm == StoryType.TYPE_2:
@@ -492,7 +472,7 @@ class StoryCatalog:
         folder_name = cls.get_folder_name(sid, sinfo)
         return os.path.join(output_base, stype, folder_name)
 
-    _DIR_CACHE = {}
+    _DIR_CACHE: dict[str, list[str]] = {}
 
     @classmethod
     def find_existing_folder(cls, output_base: str, sid: int, sinfo: dict) -> str:

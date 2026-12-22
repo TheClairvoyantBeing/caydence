@@ -16,10 +16,12 @@ Features:
 """
 
 import os
-import yaml
+
 import numpy as np
 import scipy.signal as signal
-from .audio_engine import AudioBuffer, TARGET_SAMPLE_RATE
+import yaml
+
+from .audio_engine import TARGET_SAMPLE_RATE, AudioBuffer
 
 MODULE_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(MODULE_DIR)
@@ -32,7 +34,7 @@ class SoundDesignEngine:
     def __init__(self, config_path: str = DEFAULT_SFX_CONFIG, sample_rate: int = TARGET_SAMPLE_RATE):
         self.config_path = config_path
         self.sample_rate = sample_rate
-        self.config = {}
+        self.config: dict = {}
         self.load_config()
 
     def load_config(self):

@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Release Tag (e.g. v1.0.0)'
+        description: 'Release Tag (e.g. v1.1.0)'
         required: false
-        default: 'v1.0.0'
+        default: 'v1.1.0'
       publish:
         description: 'Publish both GitHub Release and Container Package'
         required: true
@@ -41,12 +41,13 @@ jobs:
       - name: Install build tools and dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install --no-cache-dir build torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          pip install --no-cache-dir build
+          pip install --no-cache-dir torch torchaudio --index-url https://download.pytorch.org/whl/cpu
           if [ -f requirements.txt ]; then pip install --no-cache-dir -r requirements.txt; fi
 
       - name: Run test suite
         run: |
-          python -m unittest discover -s tests
+          python -m unittest discover -s tests -v
 
       - name: Build sdist and wheel
         run: |
@@ -67,7 +68,7 @@ jobs:
 
   publish-release-and-package:
     needs: build-and-test
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish == true)
+    if: github.event_name == 'workflow_dispatch' && inputs.publish == true
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -91,7 +92,7 @@ jobs:
             TAG="${GITHUB_REF_NAME}"
           fi
           if [ "$TAG" = "feature/packaging" ] || [ "$TAG" = "main" ]; then
-            TAG="v1.0.0"
+            TAG="v1.1.0"
           fi
           echo "Target Release Tag: $TAG"
           gh release create "$TAG" dist/* \
@@ -116,7 +117,7 @@ jobs:
           images: ghcr.io/${{ github.repository }}
           tags: |
             type=raw,value=latest
-            type=raw,value=${{ inputs.tag_name || 'v1.0.0' }}
+            type=raw,value=${{ inputs.tag_name || 'v1.1.0' }}
 
       - name: Build and push Docker image to GitHub Packages
         uses: docker/build-push-action@v5
@@ -130,7 +131,7 @@ jobs:
 
   build-windows-exe:
     needs: publish-release-and-package
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish == true)
+    if: github.event_name == 'workflow_dispatch' && inputs.publish == true
     runs-on: windows-latest
     permissions:
       contents: write
@@ -147,7 +148,9 @@ jobs:
       - name: Install dependencies & PyInstaller
         run: |
           python -m pip install --upgrade pip
-          pip install pyinstaller -r requirements.txt
+          pip install --no-cache-dir pyinstaller
+          pip install --no-cache-dir torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          pip install --no-cache-dir -r requirements.txt
 
       - name: Build Single-File Windows Executable
         run: |
@@ -163,8 +166,7 @@ jobs:
             TAG="${GITHUB_REF_NAME}"
           fi
           if [ "$TAG" = "feature/packaging" ] || [ "$TAG" = "main" ]; then
-            TAG="v1.0.0"
+            TAG="v1.1.0"
           fi
           echo "Uploading caydence-windows-x64.exe to Release $TAG..."
           gh release upload "$TAG" dist/caydence-windows-x64.exe --clobber
-

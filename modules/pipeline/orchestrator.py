@@ -3,14 +3,14 @@ Pipelined Producer-Consumer Orchestrator for Caydence Story Production.
 Coordinates foreground LLM scriptwriting and background sequential TTS audio synthesis.
 """
 
+import asyncio
 import logging
 import os
-import sys
-import time
 import queue
-import threading
-import asyncio
 import re
+import sys
+import threading
+import time
 from datetime import datetime
 
 logger = logging.getLogger(__name__)
@@ -52,7 +52,7 @@ class PipelinedOrchestrator:
         except Exception as exc:
             logger.warning("Failed to append pipeline log entry: %s", exc)
 
-    def is_story_complete(self, sid: int, story_type: str = None) -> bool:
+    def is_story_complete(self, sid: int, story_type: str | None = None) -> bool:
         """Checks if a story already has a full valid master audio, story.txt, and story.md in its Type folder."""
         try:
             sinfo = StoryCatalog.get_story(sid, story_type=story_type)
@@ -106,94 +106,93 @@ class PipelinedOrchestrator:
             finally:
                 self.audio_queue.task_done()
 
-    def run_pipeline(self, start_sid: int = 1, end_sid: int = 20, story_type: str = None):
+    def _load_cached_story(self, folder_path: str) -> str | None:
+        """Load an existing cached story transcript from story.txt or story.md."""
+        story_txt = os.path.join(folder_path, "story.txt")
+        story_md = os.path.join(folder_path, "story.md")
+        if os.path.exists(story_txt):
+            try:
+                with open(story_txt, encoding="utf-8") as f:
+                    return f.read()
+            except Exception as exc:
+                logger.warning("Failed to read cached story %s: %s", story_txt, exc)
+                return None
+        if os.path.exists(story_md):
+            try:
+                with open(story_md, encoding="utf-8") as f:
+                    raw_md = f.read()
+                return raw_md.split("---", 1)[1].strip() if "---" in raw_md else raw_md
+            except Exception as exc:
+                logger.warning("Failed to read cached markdown %s: %s", story_md, exc)
+        return None
+
+    def _generate_and_save_script(self, sid: int, sinfo: dict, stype: str, folder_path: str) -> str:
+        """Generate a story script and persist story.txt and story.md deliverables."""
+        self.log("\n=======================================================")
+        self.log(f"[SCRIPTWRITER] GENERATING SCRIPT FOR [{stype}] STORY #{sid}: {sinfo['title']}")
+        self.log(f"Target Folder: {folder_path}")
+        self.log("=======================================================")
+        full_story = self.scriptwriter.generate_full_story(sid, sinfo)
+        words = len(full_story.split())
+        self.log(f"[SCRIPTWRITER] [{stype}] Story #{sid} script complete: {words} words (~{words/150:.1f} minutes).")
+        with open(os.path.join(folder_path, "story.txt"), "w", encoding="utf-8") as f:
+            f.write(full_story)
+        with open(os.path.join(folder_path, "story.md"), "w", encoding="utf-8") as f:
+            f.write(f"# {sinfo['title']}\n\n")
+            f.write(f"**Serial:** Story #{sid} (Caydence Catalog)\n")
+            f.write(f"**Category:** {stype}\n")
+            f.write(f"**Word Count:** {words} words\n\n---\n\n")
+            f.write(full_story)
+        return full_story
+
+    def _process_story_item(self, sid: int, stype: str) -> None:
+        """Handle caching, generation, and audio enqueueing for a single story ID."""
+        try:
+            sinfo = StoryCatalog.get_story(sid, story_type=stype)
+        except KeyError:
+            self.log(f"[WARN] Story #{sid} not found in catalog for {stype}. Skipping.")
+            return
+        folder_path = StoryCatalog.find_existing_folder(self.output_base, sid, sinfo)
+        os.makedirs(folder_path, exist_ok=True)
+        if self.is_story_complete(sid, story_type=stype):
+            self.log(f"[CHECK] [{stype}] Story #{sid} ({sinfo['title']}) is ALREADY COMPLETE. Skipping.")
+            return
+        cached_text = self._load_cached_story(folder_path)
+        if cached_text and len(cached_text.split()) >= 1000:
+            self.log(
+                f"[CACHE HIT] [{stype}] Story #{sid} script already exists "
+                f"({len(cached_text.split())} words). Queueing for audio synthesis!"
+            )
+            self.audio_queue.put((sid, sinfo, cached_text, folder_path, stype))
+            return
+        try:
+            full_story = self._generate_and_save_script(sid, sinfo, stype, folder_path)
+            self.log(f"[PIPELINE SYNC] Story #{sid} script complete -> Enqueueing for {stype} audio synthesis.")
+            self.audio_queue.put((sid, sinfo, full_story, folder_path, stype))
+        except Exception as exc:
+            self.log(f"[ERROR] Failed to produce Story #{sid}: {exc}")
+            import traceback
+
+            self.log(traceback.format_exc())
+            time.sleep(5)
+
+    def run_pipeline(self, start_sid: int = 1, end_sid: int = 20, story_type: str | None = None):
         """Executes pipelined production across story IDs for a designated Story Type (1, 2, or 3)."""
+        if start_sid < 1 or end_sid < start_sid:
+            raise ValueError(f"Invalid story ID range: start_sid={start_sid}, end_sid={end_sid}")
         stype = StoryType.normalize(story_type)
         self.log("=" * 70)
         self.log(f"CAYDENCE PIPELINED RUNNER: [{stype.upper()}] STORIES {start_sid} THROUGH {end_sid}")
         self.log("=" * 70)
 
-        # Start sequential audio synthesizer worker in the background
         self._stop_event.clear()
         self.audio_thread = threading.Thread(target=self._audio_consumer_worker, daemon=True)
         self.audio_thread.start()
         self.log(f"[PIPELINE INITIALIZED] Synthesizer Worker is live and routing jobs into '{stype}'.")
 
         for sid in range(start_sid, end_sid + 1):
-            try:
-                sinfo = StoryCatalog.get_story(sid, story_type=stype)
-            except KeyError:
-                self.log(f"[WARN] Story #{sid} not found in catalog for {stype}. Skipping.")
-                continue
+            self._process_story_item(sid, stype)
 
-            folder_path = StoryCatalog.find_existing_folder(self.output_base, sid, sinfo)
-            os.makedirs(folder_path, exist_ok=True)
-
-            if self.is_story_complete(sid, story_type=stype):
-                self.log(f"[CHECK] [{stype}] Story #{sid} ({sinfo['title']}) is ALREADY COMPLETE. Skipping.")
-                continue
-
-            # Check if story script already exists on disk
-            story_md = os.path.join(folder_path, "story.md")
-            story_txt = os.path.join(folder_path, "story.txt")
-            cached_text = None
-
-            if os.path.exists(story_txt):
-                try:
-                    with open(story_txt, "r", encoding="utf-8") as f:
-                        cached_text = f.read()
-                except Exception as exc:
-                    logger.warning("Failed to read cached story %s: %s", story_txt, exc)
-            elif os.path.exists(story_md):
-                try:
-                    with open(story_md, "r", encoding="utf-8") as f:
-                        raw_md = f.read()
-                        if "---" in raw_md:
-                            cached_text = raw_md.split("---", 1)[1].strip()
-                        else:
-                            cached_text = raw_md
-                except Exception as exc:
-                    logger.warning("Failed to read cached markdown %s: %s", story_md, exc)
-
-            if cached_text and len(cached_text.split()) >= 1000:
-                self.log(f"[CACHE HIT] [{stype}] Story #{sid} script already exists ({len(cached_text.split())} words). Queueing for audio synthesis!")
-                self.audio_queue.put((sid, sinfo, cached_text, folder_path, stype))
-                continue
-
-            try:
-                # 1. Foreground: Generate story script
-                self.log(f"\n=======================================================")
-                self.log(f"[SCRIPTWRITER] GENERATING SCRIPT FOR [{stype}] STORY #{sid}: {sinfo['title']}")
-                self.log(f"Target Folder: {folder_path}")
-                self.log(f"=======================================================")
-
-                full_story = self.scriptwriter.generate_full_story(sid, sinfo)
-
-                words = len(full_story.split())
-                self.log(f"[SCRIPTWRITER] [{stype}] Story #{sid} script complete: {words} words (~{words/150:.1f} minutes).")
-
-                # Save text and markdown
-                with open(story_txt, "w", encoding="utf-8") as f:
-                    f.write(full_story)
-
-                with open(story_md, "w", encoding="utf-8") as f:
-                    f.write(f"# {sinfo['title']}\n\n")
-                    f.write(f"**Serial:** Story #{sid} (Caydence Catalog)\n")
-                    f.write(f"**Category:** {stype}\n")
-                    f.write(f"**Word Count:** {words} words\n\n---\n\n")
-                    f.write(full_story)
-
-                # 2. Enqueue for synthesis
-                self.log(f"[PIPELINE SYNC] Story #{sid} script complete -> Enqueueing for {stype} audio synthesis.")
-                self.audio_queue.put((sid, sinfo, full_story, folder_path, stype))
-
-            except Exception as e:
-                self.log(f"[ERROR] Failed to produce Story #{sid}: {e}")
-                import traceback
-                self.log(traceback.format_exc())
-                time.sleep(5)
-
-        # Drain queue
         self.log("\n[PIPELINE DRAIN] All story scripts processed! Waiting for audio synthesizer queue to finish...")
         self.audio_queue.join()
         self.audio_queue.put(None)
@@ -204,7 +203,7 @@ class PipelinedOrchestrator:
         self.log(f"ALL TARGET [{stype.upper()}] STORIES VERIFIED AND PRODUCED!")
         self.log("=" * 70)
 
-    def get_status_report(self, max_sid: int = 100, story_type: str = None) -> list:
+    def get_status_report(self, max_sid: int = 100, story_type: str | None = None) -> list:
         """Returns structured status records partitioned across Story Types."""
         types_to_scan = [StoryType.normalize(story_type)] if story_type else StoryType.ALL_TYPES
         records = []
@@ -268,20 +267,22 @@ class PipelinedOrchestrator:
 
         return records
 
-    def audit_catalog(self, story_type: str = None) -> dict:
+    def audit_catalog(self, story_type: str | None = None) -> dict:
         """Inspects all audio and script deliverables on disk using soundfile and returns aggregate statistics."""
         import glob
+
         import soundfile as sf
-        
+
         types_to_scan = [StoryType.normalize(story_type)] if story_type else StoryType.ALL_TYPES
-        results = {
-            "categories": {},
+        categories: dict[str, dict] = {}
+        results: dict = {
+            "categories": categories,
             "total_words": 0,
             "total_duration_sec": 0.0,
             "total_size_bytes": 0,
             "total_stories": 0
         }
-        
+
         for stype in types_to_scan:
             pattern = os.path.join(self.output_base, stype, "*")
             dirs = glob.glob(pattern)
@@ -290,14 +291,12 @@ class PipelinedOrchestrator:
                 m = re.match(r'^(\d+)', base)
                 return int(m.group(1)) if m else 9999
             dirs = sorted(dirs, key=_sort_key)
-            
-            cat_data = {
-                "stories": [],
-                "words": 0,
-                "duration_sec": 0.0,
-                "size_bytes": 0
-            }
-            
+
+            cat_stories: list[dict] = []
+            cat_words = 0
+            cat_duration_sec = 0.0
+            cat_size_bytes = 0
+
             for d in dirs:
                 if not os.path.isdir(d):
                     continue
@@ -308,7 +307,7 @@ class PipelinedOrchestrator:
                 wav_path = next((w for w in wav_candidates if os.path.exists(w) and os.path.getsize(w) > 1024*1024), None)
                 txt_path = os.path.join(d, "story.txt")
                 md_path = os.path.join(d, "story.md")
-                
+
                 words = 0
                 for t in [txt_path, md_path]:
                     if os.path.exists(t):
@@ -318,13 +317,13 @@ class PipelinedOrchestrator:
                                 break
                         except Exception as exc:
                             logger.warning("Failed to read transcript %s: %s", t, exc)
-                
+
                 duration = 0.0
                 samplerate = 0
                 channels = 0
                 subtype = ""
                 size = 0
-                
+
                 if wav_path:
                     try:
                         info = sf.info(wav_path)
@@ -335,7 +334,7 @@ class PipelinedOrchestrator:
                         size = os.path.getsize(wav_path)
                     except Exception as exc:
                         logger.warning("Failed to inspect audio metadata for %s: %s", wav_path, exc)
-                
+
                 item = {
                     "folder": os.path.basename(d),
                     "path": d,
@@ -348,15 +347,20 @@ class PipelinedOrchestrator:
                     "channels": channels,
                     "subtype": subtype
                 }
-                cat_data["stories"].append(item)
-                cat_data["words"] += words
-                cat_data["duration_sec"] += duration
-                cat_data["size_bytes"] += size
-            
-            results["categories"][stype] = cat_data
-            results["total_words"] += cat_data["words"]
-            results["total_duration_sec"] += cat_data["duration_sec"]
-            results["total_size_bytes"] += cat_data["size_bytes"]
-            results["total_stories"] += len(cat_data["stories"])
-            
+                cat_stories.append(item)
+                cat_words += words
+                cat_duration_sec += duration
+                cat_size_bytes += size
+
+            results["categories"][stype] = {
+                "stories": cat_stories,
+                "words": cat_words,
+                "duration_sec": cat_duration_sec,
+                "size_bytes": cat_size_bytes,
+            }
+            results["total_words"] += cat_words
+            results["total_duration_sec"] += cat_duration_sec
+            results["total_size_bytes"] += cat_size_bytes
+            results["total_stories"] += len(cat_stories)
+
         return results

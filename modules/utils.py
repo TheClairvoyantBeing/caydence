@@ -1,7 +1,7 @@
 import logging
 import os
-import subprocess
 import re
+import subprocess
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +34,7 @@ def create_serialized_output_folder(category="horror", name="TheHouse", base_dir
     safe_cat = re.sub(r'[^\w-]', '', category).strip().lower() or "horror"
     words = re.findall(r'[a-zA-Z0-9]+', name)
     safe_name = "".join(w.capitalize() for w in words)[:30] or "Story"
-    
+
     folder_name = os.path.join(base_dir, f"{next_idx}-{safe_cat}-{safe_name}")
     os.makedirs(folder_name, exist_ok=True)
     return folder_name

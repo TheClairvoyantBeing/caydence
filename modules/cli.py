@@ -5,25 +5,26 @@ Provides entry points for:
   - `caydence-pipeline`: Industrial batch & long-form catalog orchestrator.
 """
 
+import argparse
 import logging
 import os
 import sys
-import argparse
 
 logger = logging.getLogger(__name__)
 
-if hasattr(sys.stdout, "reconfigure"):
-    try:
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-    except Exception as exc:
-        logger.warning("Failed to reconfigure stdio encoding: %s", exc)
+try:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
+except Exception as exc:
+    logger.warning("Failed to reconfigure stdio encoding: %s", exc)
 
-from .utils import create_output_folder, convert_to_wav
-from .story_engine import StoryEngine
 from .audio_engine import AudioEngine
+from .pipeline import PipelinedOrchestrator, StoryCatalog, StoryType
+from .story_engine import StoryEngine
+from .utils import convert_to_wav, create_output_folder
 from .voice_engine import VoiceEngine
-from .pipeline import StoryCatalog, StoryType, PipelinedOrchestrator
 
 
 def cleanup_empty_folders(root):
@@ -52,7 +53,7 @@ def select_voice(voice_engine):
     print("1. Curated Narrator Archetypes (from voice_samples/)")
     print("2. Your own voice sample (mp3/wav/m4a)")
     voice_choice = input("Select (1/2): ").strip()
-    
+
     if voice_choice == "1":
         available = voice_engine.list_available_voices()
         if not available:
@@ -63,13 +64,13 @@ def select_voice(voice_engine):
                 print(f"[ERROR] Not found: {sample_path}")
                 sys.exit(1)
             return voice_engine.prepare_voice_sample(sample_path)
-            
+
         categories = list(available.keys())
         for idx, cat in enumerate(categories, 1):
             print(f"  {idx}. {cat} ({len(available[cat])} sample(s))")
         cat_idx = int(input("Category: ").strip()) - 1
         selected_cat = categories[cat_idx]
-        
+
         voices = available[selected_cat]
         for idx, voice in enumerate(voices, 1):
             print(f"  {idx}. {voice}")
@@ -80,7 +81,7 @@ def select_voice(voice_engine):
         if not os.path.exists(sample_path):
             print(f"[ERROR] Not found: {sample_path}")
             sys.exit(1)
-            
+
         ext = os.path.splitext(sample_path)[1].lower()
         if ext in [".mp4", ".mp3", ".m4a", ".ogg", ".flac"]:
             temp_wav = "temp_reference.wav"
@@ -90,7 +91,7 @@ def select_voice(voice_engine):
                 sys.exit(1)
         else:
             reference_path = sample_path
-            
+
     return reference_path
 
 
@@ -104,8 +105,8 @@ def build_caydence_parser():
     parser.add_argument("--topic", help="Story topic / gist")
     parser.add_argument("--duration", default="50+", help="Estimated duration in minutes (e.g. 50+, 60, 90+)")
     parser.add_argument(
-        "--style", 
-        default="reddit_internet", 
+        "--style",
+        default="reddit_internet",
         help="Storytelling framework (reddit_internet, horror_scary, true_crime, history_bio, documentary, fiction_dramatized, mafia_werewolf)"
     )
     parser.add_argument("--story-file", help="Path to existing story.txt for TTS mode")
@@ -113,128 +114,129 @@ def build_caydence_parser():
     return parser
 
 
-def main():
-    """Main CLI entrypoint for `caydence` command."""
-    parser = build_caydence_parser()
-    args = parser.parse_args()
+def _resolve_reference_voice(voice_engine, args, allow_default_without_tty: bool = False) -> str:
+    """Resolve voice reference path from CLI flag, default sample, or interactive prompt."""
+    default_ref = "voice_samples/1_Mr_Nightmare_Grounded_Baritone/narrator_22k.wav"
+    if args.voice_sample:
+        return args.voice_sample
+    if os.path.exists(default_ref) and allow_default_without_tty:
+        return default_ref
+    return select_voice(voice_engine)
 
-    print("=" * 60)
-    print("      CAYDENCE -- CINEMATIC AUDIO DRAMA ENGINE")
-    print("=" * 60)
 
-    mode = args.mode or select_mode()
-
-    if mode == "tts":
-        story_file = args.story_file or input("\nPath to existing story.txt: ").strip().replace('"', '')
-        if not os.path.exists(story_file):
-            print(f"[ERROR] Not found: {story_file}")
-            sys.exit(1)
-        with open(story_file, "r", encoding="utf-8") as f:
-            story_text = f.read()
-        
-        topic = os.path.basename(os.path.dirname(story_file)) or "tts_session"
-        
-        voice_engine = VoiceEngine()
-        default_ref = "voice_samples/1_Mr_Nightmare_Grounded_Baritone/narrator_22k.wav"
-        if args.voice_sample:
-            reference_path = args.voice_sample
-        elif os.path.exists(default_ref) and not sys.stdin.isatty():
-            reference_path = default_ref
-        else:
-            reference_path = select_voice(voice_engine)
-        try:
-            audio_engine = AudioEngine()
-        except Exception as e:
-            print(e)
-            sys.exit(1)
-        
-        session_root = os.path.dirname(story_file) if os.path.dirname(story_file) else create_output_folder(topic)
-        output_audio = os.path.join(session_root, "narration.wav")
-        audio_engine.generate_narration(story_text, reference_path, output_audio)
-        
-        if os.path.exists("temp_reference.wav"):
-            os.remove("temp_reference.wav")
-        cleanup_empty_folders(".")
-        return
-
+def _prompt_story_config(args) -> tuple[str, str, str]:
+    """Return (topic, duration_str, style) from CLI args or interactive prompts."""
     if args.topic:
-        topic = args.topic
-        duration_str = args.duration
-        style = args.style
-    else:
-        print("\n--- STORY CONFIG (YouTube Storytelling Frameworks) ---")
-        topic = input("Story idea / gist: ").strip()
-        print("\nStyle Archetype:")
-        print("1. Reddit / Internet Stories (One-Shot, 50+ min)")
-        print("2. Horror & Scary Stories   (Multi-Series: Part 1, Part 2..., 50+ min/part)")
-        print("3. True Crime & Mystery     (Multi-Series, 50+ min/part)")
-        print("4. History & Documentary    (Multi-Series, 50+ min/part)")
-        print("5. Fiction / Mafia / Werewolf (Multi-Series / Foolproof, 90+ min)")
-        print("6. Mr. Nightmare Realism    (Multi-Series, 50+ min/part)")
-        style_choice = input("Style (1-6, default 1): ").strip()
-        style_map = {
-            "1": "reddit_internet",
-            "2": "horror_scary",
-            "3": "true_crime",
-            "4": "documentary",
-            "5": "mafia_werewolf",
-            "6": "mr_nightmare"
-        }
-        style = style_map.get(style_choice, "reddit_internet")
+        return args.topic, args.duration, args.style
 
-        default_dur = "90+" if style in ["mafia_werewolf", "fiction_dramatized"] else "50+"
-        print(f"\n1. 50+ min (Standard minimum)  2. 60 min  3. 90+ min (Fiction minimum)  4. Custom (default: {default_dur})")
-        dur_choice = input("Duration (1/2/3/4): ").strip()
-        duration_map = {"1": "50+", "2": "60", "3": "90+"}
-        duration_str = input("Minutes: ").strip() if dur_choice == "4" else duration_map.get(dur_choice, default_dur)
+    print("\n--- STORY CONFIG (YouTube Storytelling Frameworks) ---")
+    topic = input("Story idea / gist: ").strip()
+    print("\nStyle Archetype:")
+    print("1. Reddit / Internet Stories (One-Shot, 50+ min)")
+    print("2. Horror & Scary Stories   (Multi-Series: Part 1, Part 2..., 50+ min/part)")
+    print("3. True Crime & Mystery     (Multi-Series, 50+ min/part)")
+    print("4. History & Documentary    (Multi-Series, 50+ min/part)")
+    print("5. Fiction / Mafia / Werewolf (Multi-Series / Foolproof, 90+ min)")
+    print("6. Mr. Nightmare Realism    (Multi-Series, 50+ min/part)")
+    style_choice = input("Style (1-6, default 1): ").strip()
+    style_map = {
+        "1": "reddit_internet",
+        "2": "horror_scary",
+        "3": "true_crime",
+        "4": "documentary",
+        "5": "mafia_werewolf",
+        "6": "mr_nightmare",
+    }
+    style = style_map.get(style_choice, "reddit_internet")
+    default_dur = "90+" if style in ["mafia_werewolf", "fiction_dramatized"] else "50+"
+    print(f"\n1. 50+ min (Standard minimum)  2. 60 min  3. 90+ min (Fiction minimum)  4. Custom (default: {default_dur})")
+    dur_choice = input("Duration (1/2/3/4): ").strip()
+    duration_map = {"1": "50+", "2": "60", "3": "90+"}
+    duration_str = input("Minutes: ").strip() if dur_choice == "4" else duration_map.get(dur_choice, default_dur)
+    return topic, duration_str, style
 
+
+def _init_audio_engine() -> AudioEngine:
+    """Initialize AudioEngine or exit cleanly with diagnostic message."""
     try:
-        story_engine = StoryEngine()
-    except Exception as e:
-        print(e)
+        return AudioEngine()
+    except Exception as exc:
+        print(exc)
         sys.exit(1)
 
-    cat_name = "reddit" if "reddit" in style else ("horror" if "horror" in style or "nightmare" in style or "creepypasta" in style else style)
-    session_root = create_output_folder(topic, category=cat_name)
+
+def _run_tts_mode(args) -> None:
+    """Execute TTS-only narration mode for an existing story script."""
+    story_file = args.story_file or input("\nPath to existing story.txt: ").strip().replace('"', "")
+    if not os.path.exists(story_file):
+        print(f"[ERROR] Not found: {story_file}")
+        sys.exit(1)
+    with open(story_file, encoding="utf-8") as f:
+        story_text = f.read()
+
+    topic = os.path.basename(os.path.dirname(story_file)) or "tts_session"
+    voice_engine = VoiceEngine()
+    reference_path = _resolve_reference_voice(voice_engine, args, allow_default_without_tty=not sys.stdin.isatty())
+    audio_engine = _init_audio_engine()
+
+    session_root = os.path.dirname(story_file) if os.path.dirname(story_file) else create_output_folder(topic)
+    audio_engine.generate_narration(story_text, reference_path, os.path.join(session_root, "narration.wav"))
+
+    if os.path.exists("temp_reference.wav"):
+        os.remove("temp_reference.wav")
+    cleanup_empty_folders(".")
+
+
+def _save_story_files(session_root: str, topic: str, style: str, story_text: str) -> None:
+    """Write generated story text and markdown deliverables to session_root."""
     story_txt = os.path.join(session_root, "story.txt")
     story_md = os.path.join(session_root, "story.md")
-
-    story_text = story_engine.generate_story(topic, duration_str, style=style)
-    if not story_text:
-        print("[ERROR] Story generation failed.")
-        sys.exit(1)
-
     with open(story_txt, "w", encoding="utf-8") as f:
         f.write(story_text)
-
     first_line = story_text.strip().split("\n")[0].strip("#* ")
     with open(story_md, "w", encoding="utf-8") as f:
         f.write(f"# {first_line or topic}\n\n**Category:** {style}\n\n---\n\n{story_text}\n")
     print(f"\n[INFO] Story saved ->\n  * {story_txt}\n  * {story_md}")
 
+
+def main():
+    """Main CLI entrypoint for `caydence` command."""
+    args = build_caydence_parser().parse_args()
+    print("=" * 60)
+    print("      CAYDENCE -- CINEMATIC AUDIO DRAMA ENGINE")
+    print("=" * 60)
+
+    mode = args.mode or select_mode()
+    if mode == "tts":
+        _run_tts_mode(args)
+        return
+
+    topic, duration_str, style = _prompt_story_config(args)
+    try:
+        story_engine = StoryEngine()
+    except Exception as exc:
+        print(exc)
+        sys.exit(1)
+
+    cat_name = (
+        "reddit"
+        if "reddit" in style
+        else ("horror" if any(k in style for k in ("horror", "nightmare", "creepypasta")) else style)
+    )
+    session_root = create_output_folder(topic, category=cat_name)
+    story_text = story_engine.generate_story(topic, duration_str, style=style)
+    if not story_text:
+        print("[ERROR] Story generation failed.")
+        sys.exit(1)
+
+    _save_story_files(session_root, topic, style, story_text)
     if mode == "story":
         print("\n[INFO] Story-only mode complete. Run TTS separately with mode 2.")
         cleanup_empty_folders(".")
         return
 
-    voice_engine = VoiceEngine()
-    default_ref = "voice_samples/1_Mr_Nightmare_Grounded_Baritone/narrator_22k.wav"
-    if args.voice_sample:
-        reference_path = args.voice_sample
-    elif os.path.exists(default_ref) and args.topic:
-        reference_path = default_ref
-    else:
-        reference_path = select_voice(voice_engine)
-
-    try:
-        audio_engine = AudioEngine()
-    except Exception as e:
-        print(e)
-        sys.exit(1)
-
-    output_audio = os.path.join(session_root, "narration.wav")
-    audio_engine.generate_narration(story_text, reference_path, output_audio)
-
+    reference_path = _resolve_reference_voice(VoiceEngine(), args, allow_default_without_tty=bool(args.topic))
+    _init_audio_engine().generate_narration(story_text, reference_path, os.path.join(session_root, "narration.wav"))
     if os.path.exists("temp_reference.wav"):
         os.remove("temp_reference.wav")
     print(f"\n[DONE] All outputs created in -> {os.path.abspath(session_root)}")

@@ -1,7 +1,7 @@
 """Thin CLI compatibility wrapper delegating to `modules.cli`."""
 
+from modules.cli import build_caydence_parser as build_parser
 from modules.cli import (
-    build_caydence_parser as build_parser,
     cleanup_empty_folders,
     main,
 )

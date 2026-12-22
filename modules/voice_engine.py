@@ -19,11 +19,12 @@ Features:
 
 import logging
 import os
-import yaml
 import tempfile
+from abc import ABC, abstractmethod
+
 import numpy as np
 import scipy.signal as signal
-from abc import ABC, abstractmethod
+import yaml
 
 logger = logging.getLogger(__name__)
 
@@ -110,7 +111,7 @@ class EdgeTTSVoiceProvider(VoiceProvider):
 class KokoroVoiceProvider(VoiceProvider):
     """Offline multi-voice neural TTS using Kokoro-82M ONNX Runtime."""
 
-    def __init__(self, onnx_path: str = None, voices_path: str = None):
+    def __init__(self, onnx_path: str | None = None, voices_path: str | None = None):
         self._model = None
         base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         candidates_onnx = [
@@ -127,8 +128,8 @@ class KokoroVoiceProvider(VoiceProvider):
             os.path.join(base_dir, "assets", "models", "voices-v1.0.bin"),
             os.path.join(base_dir, "experiments", "kokoro", "voices-v1.0.bin"),
         ]
-        self._onnx_path = next((p for p in candidates_onnx if p and os.path.exists(p)), candidates_onnx[2])
-        self._voices_path = next((p for p in candidates_voices if p and os.path.exists(p)), candidates_voices[2])
+        self._onnx_path: str = next((p for p in candidates_onnx if p and os.path.exists(p)), candidates_onnx[2] or "")
+        self._voices_path: str = next((p for p in candidates_voices if p and os.path.exists(p)), candidates_voices[2] or "")
 
     def is_available(self) -> bool:
         return os.path.exists(self._onnx_path) and os.path.exists(self._voices_path)
@@ -161,7 +162,7 @@ class ChatterboxVoiceProvider(KokoroVoiceProvider):
 class OptionalAPIProvider(VoiceProvider):
     """Generic base for optional paid/third-party providers (Azure, ElevenLabs)."""
 
-    def __init__(self, name: str, env_key: str = None):
+    def __init__(self, name: str, env_key: str | None = None):
         self.name = name
         self.env_key = env_key
 
@@ -188,103 +189,83 @@ class AgeFX:
     """
 
     @staticmethod
+    def _validate_buffer(buffer: AudioBuffer) -> tuple[np.ndarray, int]:
+        """Validate sample rate and audio buffer shape, returning mono float64 samples."""
+        if buffer is None or buffer.data is None or buffer.sample_rate <= 0:
+            raise ValueError("AudioBuffer must have valid data and a positive sample_rate.")
+        if buffer.data.ndim != 2 or buffer.data.shape[0] < 2:
+            raise ValueError(f"Expected stereo buffer shape [2, N], got {buffer.data.shape}.")
+        mono = 0.5 * (buffer.data[0] + buffer.data[1]).astype(np.float64)
+        return mono, int(buffer.sample_rate)
+
+    @staticmethod
+    def _apply_pyworld_aging(mono: np.ndarray, sr: int, pitch_ratio: float, formant_ratio: float) -> np.ndarray:
+        """Apply pyworld pitch and formant shifting when available."""
+        if pw is None or (pitch_ratio == 1.0 and formant_ratio == 1.0) or mono.size == 0:
+            return mono
+        try:
+            _f0, t_axis = pw.dio(mono, sr)
+            f0 = pw.stonemask(mono, _f0, t_axis, sr)
+            sp = pw.cheaptrick(mono, f0, t_axis, sr)
+            ap = pw.d4c(mono, f0, t_axis, sr)
+            old_indices = np.arange(sp.shape[1])
+            scaled_indices = old_indices * formant_ratio
+            new_sp = np.array(
+                [np.interp(old_indices, scaled_indices, row, left=row[0], right=row[-1]) for row in sp]
+            )
+            synthesized = pw.synthesize(f0 * pitch_ratio, new_sp, ap, sr)
+            if len(synthesized) > 0 and not np.isnan(synthesized).any():
+                if len(synthesized) < len(mono):
+                    return np.pad(synthesized, (0, len(mono) - len(synthesized)))
+                return synthesized[: len(mono)]
+        except Exception as exc:
+            logger.warning("AgeFX pyworld failed (%s); using DSP fallback.", exc)
+        return mono
+
+    @staticmethod
+    def _apply_age_artifacts(processed: np.ndarray, sr: int, profile: dict) -> np.ndarray:
+        """Apply tremor, breath noise, vocal fry, and high-shelf dampening."""
+        tremor_depth = profile.get("tremor_depth", 0.0)
+        if tremor_depth > 0.0:
+            t_axis = np.linspace(0, len(processed) / sr, len(processed), endpoint=False)
+            tremor_rate = profile.get("tremor_rate_hz", 5.0)
+            processed = processed * (1.0 + tremor_depth * np.sin(2.0 * np.pi * tremor_rate * t_axis))
+
+        breath_noise_gain = profile.get("breath_noise_gain_db", -60.0)
+        if breath_noise_gain > -50.0:
+            noise = np.random.normal(0, 1, len(processed))
+            b_n, a_n = signal.butter(2, [1200 / (sr / 2), 4800 / (sr / 2)], btype="band")
+            filtered_noise = signal.lfilter(b_n, a_n, noise)
+            env_b, env_a = signal.butter(1, 15.0 / (sr / 2), btype="low")
+            speech_env = signal.lfilter(env_b, env_a, np.abs(signal.hilbert(processed)))
+            processed = processed + filtered_noise * speech_env * (10.0 ** (breath_noise_gain / 20.0))
+
+        if profile.get("vocal_fry", False):
+            t_axis = np.linspace(0, len(processed) / sr, len(processed), endpoint=False)
+            fry_sub = np.sin(2.0 * np.pi * 38.0 * t_axis) * 0.04
+            b_f, a_f = signal.butter(2, 250 / (sr / 2), btype="low")
+            processed = processed + signal.lfilter(b_f, a_f, fry_sub * np.abs(processed))
+
+        if profile.get("high_shelf_cut_db", 0.0) < 0.0:
+            cutoff = profile.get("high_shelf_cutoff_hz", 5500.0)
+            b_s, a_s = signal.butter(2, cutoff / (sr / 2), btype="low")
+            processed = signal.lfilter(b_s, a_s, processed)
+        return processed
+
+    @staticmethod
     def apply_aging(buffer: AudioBuffer, profile: dict) -> AudioBuffer:
         """Applies age DSP transforms to an AudioBuffer based on a profile dictionary."""
         if not profile:
             return buffer
-
-        sr = buffer.sample_rate
-        # Work on mono channel representation, then re-stereo
-        mono = 0.5 * (buffer.data[0] + buffer.data[1]).astype(np.float64)
-
+        mono, sr = AgeFX._validate_buffer(buffer)
+        if mono.size == 0:
+            return buffer
         pitch_ratio = profile.get("pitch_ratio", 1.0)
         formant_ratio = profile.get("formant_ratio", 1.0)
-        tremor_depth = profile.get("tremor_depth", 0.0)
-        tremor_rate = profile.get("tremor_rate_hz", 5.0)
-        breath_noise_gain = profile.get("breath_noise_gain_db", -60.0)
-        high_shelf_cut = profile.get("high_shelf_cut_db", 0.0)
-        vocal_fry = profile.get("vocal_fry", False)
-
-        processed = mono
-
-        # 1. World Vocoder Pitch & Formant Processing
-        if pw is not None and (pitch_ratio != 1.0 or formant_ratio != 1.0):
-            try:
-                # Fast F0 tracking via DIO + StoneMask
-                _f0, _t = pw.dio(mono, sr)
-                f0 = pw.stonemask(mono, _f0, _t, sr)
-                t = _t
-                sp = pw.cheaptrick(mono, f0, t, sr)
-                ap = pw.d4c(mono, f0, t, sr)
-
-                # Pitch shift: scale non-zero F0 values
-                f0_mod = f0 * pitch_ratio
-
-                # Formant shift: interpolate/scale spectral envelope frequencies
-                num_freq_bins = sp.shape[1]
-                new_sp = np.zeros_like(sp)
-                for i in range(sp.shape[0]):
-                    old_indices = np.arange(num_freq_bins)
-                    scaled_indices = old_indices * formant_ratio
-                    new_sp[i] = np.interp(
-                        old_indices,
-                        scaled_indices,
-                        sp[i],
-                        left=sp[i, 0],
-                        right=sp[i, -1]
-                    )
-
-                # Re-synthesize waveform
-                synthesized = pw.synthesize(f0_mod, new_sp, ap, sr)
-                if len(synthesized) > 0 and not np.isnan(synthesized).any():
-                    # Match original length
-                    if len(synthesized) < len(mono):
-                        synthesized = np.pad(synthesized, (0, len(mono) - len(synthesized)))
-                    else:
-                        synthesized = synthesized[:len(mono)]
-                    processed = synthesized
-            except Exception as e:
-                print(f"[WARN] AgeFX pyworld failed ({e}), using DSP fallback.")
-                pass
-
-        # 2. Vocal Tremor (4-6 Hz LFO amplitude & frequency modulation)
-        if tremor_depth > 0.0:
-            num_samples = len(processed)
-            t_axis = np.linspace(0, num_samples / sr, num_samples, endpoint=False)
-            # Subtle physiological tremor LFO
-            tremor_lfo = 1.0 + tremor_depth * np.sin(2.0 * np.pi * tremor_rate * t_axis)
-            processed = processed * tremor_lfo
-
-        # 3. Organic Breath Noise Layer (adds elderly pulmonary air leakage)
-        if breath_noise_gain > -50.0:
-            noise = np.random.normal(0, 1, len(processed))
-            b_n, a_n = signal.butter(2, [1200 / (sr / 2), 4800 / (sr / 2)], btype='band')
-            filtered_noise = signal.lfilter(b_n, a_n, noise)
-            # Envelope-follow the speech so noise only exists during phonation
-            speech_envelope = np.abs(signal.hilbert(processed))
-            env_smooth_b, env_smooth_a = signal.butter(1, 15.0 / (sr / 2), btype='low')
-            speech_envelope = signal.lfilter(env_smooth_b, env_smooth_a, speech_envelope)
-
-            scale = 10.0 ** (breath_noise_gain / 20.0)
-            breath_layer = filtered_noise * speech_envelope * scale
-            processed += breath_layer
-
-        # 4. Vocal Fry (Subharmonic roughness at low frequencies)
-        if vocal_fry:
-            t_axis = np.linspace(0, len(processed) / sr, len(processed), endpoint=False)
-            fry_sub = np.sin(2.0 * np.pi * 38.0 * t_axis) * 0.04
-            b_f, a_f = signal.butter(2, 250 / (sr / 2), btype='low')
-            fry_filtered = signal.lfilter(b_f, a_f, fry_sub * np.abs(processed))
-            processed += fry_filtered
-
-        # 5. High-Shelf Cut (simulates natural age-related acoustic dampening)
-        if high_shelf_cut < 0.0:
-            cutoff = profile.get("high_shelf_cutoff_hz", 5500.0)
-            b_s, a_s = signal.butter(2, cutoff / (sr / 2), btype='low')
-            processed = signal.lfilter(b_s, a_s, processed)
-
-        processed = processed.astype(np.float32)
-        buffer.data = np.stack([processed, processed], axis=0)
+        processed = AgeFX._apply_pyworld_aging(mono, sr, pitch_ratio, formant_ratio)
+        processed = AgeFX._apply_age_artifacts(processed, sr, profile)
+        processed_f32 = processed.astype(np.float32)
+        buffer.data = np.stack([processed_f32, processed_f32], axis=0)
         return buffer
 
 
@@ -293,8 +274,8 @@ class CharacterVoiceManager:
 
     def __init__(self, config_path: str = DEFAULT_CONFIG_PATH):
         self.config_path = config_path
-        self.characters = {}
-        self.age_profiles = {}
+        self.characters: dict = {}
+        self.age_profiles: dict = {}
         self.providers = {
             "edge_tts": EdgeTTSVoiceProvider(),
             "kokoro": KokoroVoiceProvider(),
@@ -331,7 +312,7 @@ class CharacterVoiceManager:
             "pan": 0.0
         })
 
-    async def render_dialogue_line(self, character: str, text: str, direction: dict = None) -> AudioBuffer:
+    async def render_dialogue_line(self, character: str, text: str, direction: dict | None = None) -> AudioBuffer:
         """
         Renders a single line of character dialogue:
         1. Resolves provider and voice ID
@@ -404,10 +385,11 @@ class FemaleVoiceBenchmark:
         rendered_results = []
 
         for voice_id, voice_label in self.CANDIDATE_VOICES:
-            voice_entry = {
+            clips: dict[str, str] = {}
+            voice_entry: dict = {
                 "id": voice_id,
                 "label": voice_label,
-                "clips": {}
+                "clips": clips,
             }
             for tag, line_text in self.BENCHMARK_LINES:
                 filename = f"{voice_id}_{tag}.wav"
@@ -415,7 +397,7 @@ class FemaleVoiceBenchmark:
                 opts = {"volume_level": "shout" if tag == "panicked_shout" else ("whisper" if tag == "whisper_tension" else "normal")}
                 buf = await self.provider.synthesize(line_text, voice_id, opts)
                 buf.export(out_path)
-                voice_entry["clips"][tag] = filename
+                clips[tag] = filename
 
             rendered_results.append(voice_entry)
 
@@ -498,7 +480,7 @@ class VoiceEngine:
     def list_available_voices(self):
         self.ensure_directories()
         available = {}
-        for key, folder in self.category_map.items():
+        for _key, folder in self.category_map.items():
             folder_path = os.path.join(self.sample_dir, folder)
             if os.path.isdir(folder_path):
                 wavs = [f for f in os.listdir(folder_path) if f.lower().endswith(".wav")]

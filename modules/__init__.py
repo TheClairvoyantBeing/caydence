@@ -1,23 +1,23 @@
 """
 Caydence Core Audio Drama & Storytelling Modules Package
 """
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
-from .audio_engine import AudioEngine, AudioBuffer, AudioMasteringConsole
-from .story_engine import StoryEngine
-from .voice_engine import VoiceEngine, VoiceProvider, CharacterVoiceManager, AgeFX, FemaleVoiceBenchmark
-from .sound_design import SoundDesignEngine
-from .spatial_mix import SpatialMixer
-from .cue_sheet import CueSheetParser, AudioDramaProducer
+from .audio_engine import AudioBuffer, AudioEngine, AudioMasteringConsole
+from .cue_sheet import AudioDramaProducer, CueSheetParser
 from .pipeline import (
-    StoryType,
-    StoryCatalog,
     STORY_REGISTRY,
     TYPE_2_REGISTRY,
-    ScriptwriterEngine,
     AudioSynthesizer,
-    PipelinedOrchestrator
+    PipelinedOrchestrator,
+    ScriptwriterEngine,
+    StoryCatalog,
+    StoryType,
 )
+from .sound_design import SoundDesignEngine
+from .spatial_mix import SpatialMixer
+from .story_engine import StoryEngine
+from .voice_engine import AgeFX, CharacterVoiceManager, FemaleVoiceBenchmark, VoiceEngine, VoiceProvider
 
 __all__ = [
     "AudioEngine",

@@ -6,7 +6,7 @@
 [![Audio Standard](https://img.shields.io/badge/Audio-48kHz%20Float32-success.svg)](https://tech.ebu.ch/loudness)
 [![Loudness](https://img.shields.io/badge/Mastering--16%20LUFS%20%7C%20-1%20dBTP-orange.svg)](https://creators.spotify.com)
 [![Docker Image](https://img.shields.io/badge/Docker-GHCR%20Ready-2496ED.svg)](https://github.com/TheClairvoyantBeing/Caydence/pkgs/container/caydence)
-[![Release](https://img.shields.io/badge/Release-v1.0.0-green.svg)](https://github.com/TheClairvoyantBeing/Caydence/releases)
+[![Release](https://img.shields.io/badge/Release-v1.1.0-green.svg)](https://github.com/TheClairvoyantBeing/Caydence/releases)
 
 ---
 
@@ -189,7 +189,8 @@ caydence-pipeline --type "Type 1" --start 1 --end 10 --output-dir "D:/Production
 Caydence/
 ├── .github/
 │   └── workflows/
-│       └── package-release.yml # Automated CI/CD, wheel build, GHCR Docker, and Windows EXE
+│       ├── ci.yml              # Lint (ruff), type-check (mypy), unit tests, and wheel smoke build
+│       └── package-release.yml # Release build/test + manual workflow_dispatch GHCR & Windows EXE
 ├── assets/
 │   └── voices/LICENSES.md      # Acoustic sample attribution and license metadata
 ├── modules/                    # Core Python Modules Package
@@ -260,6 +261,10 @@ The development of **Caydence** stands on the shoulders of remarkable open-sourc
 
 This is the canonical audio-synthesis repository, consolidating earlier prototypes: `Cadence` (refactored cleanly without historical binary pack bloat), `voxstudio` (archived in git history), and `Wisper` (`pipelines/youtube_story/`).
 
-- **Edge-TTS Usage Note:** As documented in [`assets/voices/LICENSES.md`](assets/voices/LICENSES.md), Microsoft neural voices via `edge-tts` are intended for non-commercial research, prototyping, and pilot demos. Use licensed providers (Kokoro-82M Apache 2.0, Azure Speech HD, ElevenLabs, or CC0 voices) for commercial publishing.
+- **Commercial TTS vs. `edge-tts` ToS Guidance:** As documented in [`assets/voices/LICENSES.md`](assets/voices/LICENSES.md), `edge-tts` connects to Microsoft's unofficial read-aloud endpoint and is intended strictly for **non-commercial research, prototyping, and pilot demos**—do not rely on it for monetized YouTube/Spotify distribution or commercial client work. For commercial publishing, use a properly licensed provider:
+  - **Kokoro-82M** (Apache 2.0 open-weights, local offline synthesis)
+  - **Chatterbox-TTS** (MIT License, local zero-shot cloning with Perth watermarking active)
+  - **Azure Speech HD / ElevenLabs** (commercial API plans under their respective paid terms)
+  - **CC0 Public Domain Voice References** (verified in `assets/voices/LICENSES.md`)
 - **Perth Watermarking:** `_ensure_perth_works()` fails closed if the native Perth watermarker is unavailable; set `CAYDENCE_ALLOW_UNWATERMARKED=1` only for explicit local debugging.
 - **Legacy `voxstudio` Prototype:** Removed from the working tree and preserved in git history for lineage; `neurovox/` was a lightweight stdlib-only prototype stub and did not implement real F5-TTS/Chatterbox-TTS synthesis or EBU R128 mastering.

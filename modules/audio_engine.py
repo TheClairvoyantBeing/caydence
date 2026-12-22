@@ -16,10 +16,16 @@ Features:
 import logging
 import os
 import re
+
 import numpy as np
 import soundfile as sf
 
 logger = logging.getLogger(__name__)
+
+try:
+    import torch
+except ImportError:
+    torch = None
 
 try:
     import soxr
@@ -32,7 +38,7 @@ except ImportError:
     pyln = None
 
 try:
-    from pedalboard import Pedalboard, BrickwallLimiter, HighpassFilter, Compressor
+    from pedalboard import BrickwallLimiter, Compressor, HighpassFilter, Pedalboard
 except ImportError:
     Pedalboard = None
     BrickwallLimiter = None
@@ -46,53 +52,63 @@ TARGET_LUFS = -16.0
 TARGET_PEAK_DBTP = -1.0
 
 
-PERTH_WATERMARK_ACTIVE = True
+PERTH_WATERMARK_ACTIVE = False
 
 
 class _NullWatermarker:
     """Explicit opt-in fallback when native perth watermarker extension is unavailable."""
+
     def apply_watermark(self, wav, sample_rate=None):
         return wav
 
 
-def _ensure_perth_works():
-    """Verify Perth watermarker availability; fail closed unless CAYDENCE_ALLOW_UNWATERMARKED=1."""
-    global PERTH_WATERMARK_ACTIVE
+def _install_null_watermarker() -> None:
+    """Install explicit opt-in null watermarker hooks when allowed by env flag."""
     try:
         import perth
-        perth.PerthImplicitWatermarker()
-        PERTH_WATERMARK_ACTIVE = True
-        return
-    except Exception as exc:
-        if os.getenv("CAYDENCE_ALLOW_UNWATERMARKED", "").strip() != "1":
-            PERTH_WATERMARK_ACTIVE = False
-            logger.warning(
-                "Perth watermarker unavailable (%s). Failing closed; set CAYDENCE_ALLOW_UNWATERMARKED=1 to allow unwatermarked output.",
-                exc,
-            )
-            raise RuntimeError(
-                "Perth watermarker unavailable. Install perth or explicitly set CAYDENCE_ALLOW_UNWATERMARKED=1."
-            ) from exc
-        PERTH_WATERMARK_ACTIVE = False
-        logger.warning(
-            "CAYDENCE_ALLOW_UNWATERMARKED=1 set: proceeding WITHOUT Perth watermarking (%s).",
-            exc,
-        )
 
-    try:
-        import perth
         perth.PerthImplicitWatermarker = _NullWatermarker
     except Exception as exc:
         logger.warning("Could not patch perth.PerthImplicitWatermarker: %s", exc)
 
     try:
         import chatterbox.tts as _tts_mod
+
         if hasattr(_tts_mod, "PerthImplicitWatermarker"):
             _tts_mod.PerthImplicitWatermarker = _NullWatermarker
         if hasattr(_tts_mod, "perth"):
             _tts_mod.perth.PerthImplicitWatermarker = _NullWatermarker
     except Exception as exc:
         logger.warning("Could not patch chatterbox watermarker hook: %s", exc)
+
+
+def _ensure_perth_works() -> bool:
+    """Verify Perth watermarker availability; fail closed unless CAYDENCE_ALLOW_UNWATERMARKED=1."""
+    global PERTH_WATERMARK_ACTIVE
+    try:
+        import perth
+
+        perth.PerthImplicitWatermarker()
+        PERTH_WATERMARK_ACTIVE = True
+        logger.info("Perth implicit watermarker verified active.")
+        return True
+    except Exception as exc:
+        PERTH_WATERMARK_ACTIVE = False
+        if os.getenv("CAYDENCE_ALLOW_UNWATERMARKED", "").strip() != "1":
+            logger.warning(
+                "Perth watermarker unavailable (%s). Failing closed; "
+                "set CAYDENCE_ALLOW_UNWATERMARKED=1 to allow unwatermarked output.",
+                exc,
+            )
+            raise RuntimeError(
+                "Perth watermarker unavailable. Install perth or explicitly set CAYDENCE_ALLOW_UNWATERMARKED=1."
+            ) from exc
+        logger.warning(
+            "CAYDENCE_ALLOW_UNWATERMARKED=1 set: proceeding WITHOUT Perth watermarking (%s).",
+            exc,
+        )
+        _install_null_watermarker()
+        return False
 
 
 def clean_text_for_tts(text: str) -> str:
@@ -170,7 +186,7 @@ class AudioBuffer:
     def from_file(cls, filepath: str, max_retries: int = 5) -> "AudioBuffer":
         """Loads audio file from disk into a 48 kHz float32 stereo buffer."""
         import time
-        last_err = None
+        last_err: Exception | None = None
         for attempt in range(max_retries):
             try:
                 data, sr = sf.read(filepath, dtype='float32')
@@ -178,11 +194,17 @@ class AudioBuffer:
             except Exception as e:
                 last_err = e
                 time.sleep(0.3 * (attempt + 1))
-        raise last_err
+        if last_err is not None:
+            raise last_err
+        raise RuntimeError(f"Failed to read audio file: {filepath}")
 
     @classmethod
     def silent(cls, duration_sec: float, sample_rate: int = TARGET_SAMPLE_RATE) -> "AudioBuffer":
         """Generates a buffer of silence of the specified duration."""
+        if sample_rate <= 0:
+            raise ValueError(f"sample_rate must be positive, got {sample_rate}")
+        if duration_sec < 0:
+            raise ValueError(f"duration_sec must be non-negative, got {duration_sec}")
         num_samples = int(duration_sec * sample_rate)
         return cls(np.zeros((2, num_samples), dtype=np.float32), sample_rate)
 
@@ -217,7 +239,13 @@ class AudioBuffer:
 
     def _standardize(self, data: np.ndarray, source_sr: int) -> np.ndarray:
         """Converts any shape/bit-depth audio to shape [2, N] float32 at 48 kHz."""
+        if source_sr <= 0:
+            raise ValueError(f"source_sr must be positive, got {source_sr}")
         data = np.asarray(data, dtype=np.float32)
+        if data.ndim not in (1, 2):
+            raise ValueError(f"Audio buffer must be 1D or 2D, got shape {data.shape}")
+        if data.size == 0:
+            return np.zeros((2, 0), dtype=np.float32)
 
         # Handle shapes: [N] -> [1, N], [N, C] -> [C, N]
         if data.ndim == 1:
@@ -464,20 +492,26 @@ class AudioEngine:
     def __init__(self, device=None):
         self.device = device or ("cuda" if (torch and torch.cuda.is_available()) else "cpu")
         self.model = None
+        self.perth_watermark_active = False
 
         try:
-            _ensure_perth_works()
+            self.perth_watermark_active = _ensure_perth_works()
             from chatterbox.tts import ChatterboxTTS
             self.model = ChatterboxTTS.from_pretrained(device=self.device)
-            print(f"[AUDIO] ChatterboxTTS initialized on {self.device}.")
+            logger.info(
+                "ChatterboxTTS initialized on %s (perth_watermark_active=%s).",
+                self.device,
+                self.perth_watermark_active,
+            )
         except Exception as e:
-            print(f"[AUDIO] Local Chatterbox offline ({e}). Using neural speech fallback.")
+            logger.warning("Local Chatterbox offline (%s). Using neural speech fallback.", e)
             self.model = None
 
     def synthesize_neural(self, text: str, output_path: str, voice: str = "en-US-ChristopherNeural") -> bool:
         """Synthesizes high-fidelity speech via edge-tts into 48 kHz float32 stereo WAV."""
         import asyncio
         import tempfile
+
         import edge_tts
 
         clean = clean_text_for_tts(text)

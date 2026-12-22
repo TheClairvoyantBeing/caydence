@@ -4,21 +4,21 @@ import unittest
 class TestPackaging(unittest.TestCase):
     def test_caydence_version(self):
         import modules
-        self.assertEqual(modules.__version__, "1.0.0")
+        self.assertEqual(modules.__version__, "1.1.0")
 
     def test_caydence_imports(self):
         from modules import (
-            AudioEngine,
             AudioBuffer,
+            AudioDramaProducer,
+            AudioEngine,
             AudioMasteringConsole,
-            StoryEngine,
-            VoiceEngine,
+            CueSheetParser,
+            PipelinedOrchestrator,
             SoundDesignEngine,
             SpatialMixer,
-            CueSheetParser,
-            AudioDramaProducer,
             StoryCatalog,
-            PipelinedOrchestrator,
+            StoryEngine,
+            VoiceEngine,
         )
         self.assertIsNotNone(AudioEngine)
         self.assertIsNotNone(AudioBuffer)

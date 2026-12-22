@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "caydence-drama"
-version = "1.0.0"
+version = "1.1.0"
 description = "Caydence - Cinematic Audio Drama & Industrial Narration Engine"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -70,3 +70,10 @@ include = ["modules*", "caydence*"]
 
 [tool.setuptools.package-data]
 modules = ["*.yaml", "*.yml", "*.json"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "I", "S110"]
+ignore = ["E402", "E501"]

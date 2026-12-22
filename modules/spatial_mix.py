@@ -17,7 +17,7 @@ import numpy as np
 import scipy.signal as signal
 
 try:
-    from pedalboard import Pedalboard, Reverb, HighpassFilter, LowpassFilter, PeakFilter
+    from pedalboard import HighpassFilter, LowpassFilter, PeakFilter, Pedalboard, Reverb
 except ImportError:
     Pedalboard = None
     Reverb = None
@@ -25,7 +25,7 @@ except ImportError:
     LowpassFilter = None
     PeakFilter = None
 
-from .audio_engine import AudioBuffer, generate_subtle_breath, TARGET_SAMPLE_RATE
+from .audio_engine import TARGET_SAMPLE_RATE, AudioBuffer, generate_subtle_breath
 
 
 class SpatialMixer:

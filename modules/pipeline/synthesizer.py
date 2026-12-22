@@ -6,15 +6,15 @@ Handles gender-matched neural TTS, resilient chunk caching, 48 kHz float32 audio
 and broadcast mastering (-16 LUFS, -1 dBTP true-peak).
 """
 
+import asyncio
 import logging
 import os
-import sys
 import shutil
-import asyncio
+
 import soundfile as sf
 
 logger = logging.getLogger(__name__)
-from ..audio_engine import AudioBuffer, AudioMasteringConsole, TARGET_SAMPLE_RATE
+from ..audio_engine import TARGET_SAMPLE_RATE, AudioBuffer, AudioMasteringConsole
 
 try:
     import edge_tts
@@ -45,7 +45,7 @@ class AudioSynthesizer:
         self.log = logger or (lambda msg: print(msg, flush=True))
         self.mastering = AudioMasteringConsole()
 
-    def get_voice(self, gender: str, sid: int = 1, preferred_voice: str = None) -> str:
+    def get_voice(self, gender: str, sid: int = 1, preferred_voice: str | None = None) -> str:
         """Resolves narrator voice ID from approved voice pools, shifting based on gender and story ID."""
         if preferred_voice:
             return preferred_voice
@@ -65,7 +65,6 @@ class AudioSynthesizer:
         canonical_name = StoryCatalog.get_audio_filename(sid, sinfo)
         canonical_wav = os.path.join(folder_path, canonical_name)
         legacy_wav = os.path.join(folder_path, "narration.wav")
-        output_wav = canonical_wav
         temp_dir = os.path.join(REPO_ROOT, ".cache", f"render_cache_sid_{sid}")
         os.makedirs(temp_dir, exist_ok=True)
 
@@ -155,10 +154,10 @@ class AudioSynthesizer:
 
     async def render_audio_drama(self, sid: int, sinfo: dict, script_path_or_text: str, folder_path: str) -> dict:
         """Renders full multi-people cinematic audio drama with separate stems and master mix (Type 2)."""
-        from ..cue_sheet import CueSheetParser, AudioDramaProducer
-        from ..voice_engine import CharacterVoiceManager
+        from ..cue_sheet import AudioDramaProducer, CueSheetParser
         from ..sound_design import SoundDesignEngine
         from ..spatial_mix import SpatialMixer
+        from ..voice_engine import CharacterVoiceManager
 
         os.makedirs(folder_path, exist_ok=True)
         temp_dir = os.path.join(REPO_ROOT, "scratch", f"render_cache_drama_{sid}")
@@ -375,104 +374,126 @@ class AudioSynthesizer:
         text = re.sub(r'\b\d{1,3}(?:,\d{3})+\b|\b\d+\b', _num_repl, text)
         return text
 
+    async def _render_type3_chunk(
+        self,
+        idx: int,
+        total: int,
+        chunk_text: str,
+        voice: str,
+        temp_dir: str,
+        sem: asyncio.Semaphore,
+    ) -> str:
+        """Render or reuse one cached Type 3 TTS audio chunk with bounded retries."""
+        chunk_file = os.path.join(temp_dir, f"chunk_{idx}.mp3")
+        if os.path.exists(chunk_file) and os.path.getsize(chunk_file) > 1000:
+            try:
+                sf.info(chunk_file)
+                return chunk_file
+            except Exception as exc:
+                logger.warning("Corrupt cached chunk %s removed: %s", chunk_file, exc)
+                os.remove(chunk_file)
+
+        max_retries = 6
+        for attempt in range(1, max_retries + 1):
+            async with sem:
+                try:
+                    comm = edge_tts.Communicate(chunk_text, voice, rate="-10%", pitch="-5Hz")
+                    await asyncio.wait_for(comm.save(chunk_file), timeout=120.0)
+                    if not (os.path.exists(chunk_file) and os.path.getsize(chunk_file) > 1000):
+                        raise OSError("Downloaded chunk file was empty or corrupted.")
+                    sf.info(chunk_file)
+                    self.log(f"    [TTS] Chunk {idx}/{total} rendered ({os.path.getsize(chunk_file)//1024} KB).")
+                    return chunk_file
+                except Exception as exc:
+                    self.log(
+                        f"    [WARN] Type 3 TTS Chunk {idx}/{total} attempt {attempt} failed: "
+                        f"{type(exc).__name__} ({exc}). Retrying in {attempt * 2}s..."
+                    )
+                    if os.path.exists(chunk_file):
+                        try:
+                            os.remove(chunk_file)
+                        except OSError as rm_exc:
+                            logger.warning("Failed to remove partial chunk %s: %s", chunk_file, rm_exc)
+                    await asyncio.sleep(attempt * 2)
+
+        raise RuntimeError(f"Type 3 TTS Chunk {idx}/{total} failed after {max_retries} attempts.")
+
+    def _assemble_and_master_type3(
+        self,
+        temp_files: list[str],
+        temp_dir: str,
+        canonical_wav: str,
+        legacy_wav: str,
+        folder_path: str,
+        voice: str,
+    ) -> dict:
+        """Stitch chunk files, master to EBU R128, link legacy output, and return summary metadata."""
+        canonical_name = os.path.basename(canonical_wav)
+        self.log(f"  Stitching {len(temp_files)} audio chunks into 48 kHz float32 {canonical_name}...")
+        raw_assembled = os.path.join(temp_dir, "raw_assembled_temp.wav")
+        AudioBuffer.stream_stitch_files(temp_files, raw_assembled, gap_sec=0.65, target_sample_rate=TARGET_SAMPLE_RATE)
+
+        self.log("  Mastering track to EBU R128 (-16 LUFS, -1 dBTP true-peak)...")
+        AudioMasteringConsole.master_file_stream(raw_assembled, canonical_wav, target_sample_rate=TARGET_SAMPLE_RATE)
+
+        if os.path.abspath(canonical_wav) != os.path.abspath(legacy_wav):
+            try:
+                if os.path.exists(legacy_wav):
+                    os.remove(legacy_wav)
+                os.link(canonical_wav, legacy_wav)
+            except OSError:
+                shutil.copyfile(canonical_wav, legacy_wav)
+
+        info = sf.info(canonical_wav)
+        if info.samplerate <= 0:
+            raise ValueError(f"Invalid sample rate {info.samplerate} in mastered audio {canonical_wav}")
+        duration_min = info.duration / 60.0
+        size_mb = os.path.getsize(canonical_wav) / (1024 * 1024)
+        measured_lufs = self.mastering.measure_loudness(AudioBuffer.from_file(canonical_wav))
+        self.log(
+            f"  [TYPE 3 COMPLETE] Archival track created: Duration: {duration_min:.2f} min | "
+            f"File Size: {size_mb:.2f} MB | LUFS: {measured_lufs:.2f}"
+        )
+        self._prune_output_folder(folder_path)
+        return {
+            "wav_path": canonical_wav,
+            "duration_min": duration_min,
+            "size_mb": size_mb,
+            "voice": voice,
+            "lufs": measured_lufs,
+        }
+
     async def render_type3_audio(self, sid: int, sinfo: dict, full_text: str, folder_path: str) -> dict:
-        """Renders Type 3 archival case file audio with low grounded voice, clean speaker pauses,
-        removal of chapter announcements and stage directions, and official archival sign-off.
-        """
+        """Renders Type 3 archival case file audio with low grounded voice and EBU R128 mastering."""
+        if not full_text or not full_text.strip():
+            raise ValueError(f"Story #{sid} text is empty; cannot synthesize Type 3 audio.")
         gender = sinfo.get("gender", "male")
         voice = self.get_voice(gender, sid=sid, preferred_voice=sinfo.get("voice"))
         from .catalog import StoryCatalog
+
         canonical_name = StoryCatalog.get_audio_filename(sid, sinfo)
         canonical_wav = os.path.join(folder_path, canonical_name)
         legacy_wav = os.path.join(folder_path, "narration.wav")
         temp_dir = os.path.join(REPO_ROOT, "scratch", f"render_cache_type3_{sid}")
         os.makedirs(temp_dir, exist_ok=True)
-
         self.log(f"  Selected Type 3 archival voice: {voice} (Gender: {gender.upper()}) | Target: {canonical_name}")
 
-        # Preprocess archival text: strip metadata, chapter headers, pauses, add signoff
         cleaned_text = self._clean_type3_text(full_text, sid, sinfo)
         chunks = self._chunk_text(cleaned_text, max_chars=1800)
+        if not chunks:
+            raise ValueError(f"Story #{sid} produced zero narration chunks after cleaning.")
         self.log(f"  Starting Type 3 TTS rendering: {len(chunks)} chunks using {voice} (lowered pitch -5Hz, rate -10%)...")
-
         sem = asyncio.Semaphore(3)
-        temp_files = [None] * len(chunks)
-
-        async def render_chunk(idx, chunk_text):
-            chunk_file = os.path.join(temp_dir, f"chunk_{idx}.mp3")
-            if os.path.exists(chunk_file) and os.path.getsize(chunk_file) > 1000:
-                try:
-                    sf.info(chunk_file)
-                    temp_files[idx - 1] = chunk_file
-                    return
-                except Exception:
-                    try:
-                        os.remove(chunk_file)
-                    except OSError as exc:
-                        logger.warning("Failed to remove corrupt cached chunk %s: %s", chunk_file, exc)
-
-            max_retries = 6
-            for attempt in range(1, max_retries + 1):
-                async with sem:
-                    try:
-                        comm = edge_tts.Communicate(chunk_text, voice, rate="-10%", pitch="-5Hz")
-                        await asyncio.wait_for(comm.save(chunk_file), timeout=120.0)
-                        if os.path.exists(chunk_file) and os.path.getsize(chunk_file) > 1000:
-                            sf.info(chunk_file)
-                            temp_files[idx - 1] = chunk_file
-                            self.log(f"    [TTS] Chunk {idx}/{len(chunks)} rendered ({os.path.getsize(chunk_file)//1024} KB).")
-                            return
-                        else:
-                            raise IOError("Downloaded chunk file was empty or corrupted.")
-                    except Exception as e:
-                        self.log(f"    [WARN] Type 3 TTS Chunk {idx}/{len(chunks)} attempt {attempt} failed: {type(e).__name__} ({e}). Retrying in {attempt * 2}s...")
-                        if os.path.exists(chunk_file):
-                            try:
-                                os.remove(chunk_file)
-                            except OSError as exc:
-                                logger.warning("Failed to remove partial chunk %s: %s", chunk_file, exc)
-                        await asyncio.sleep(attempt * 2)
-
-            raise RuntimeError(f"Type 3 TTS Chunk {idx}/{len(chunks)} failed after {max_retries} attempts.")
-
         try:
-            tasks = [render_chunk(idx, chunk_text) for idx, chunk_text in enumerate(chunks, 1)]
-            await asyncio.gather(*tasks)
+            tasks = [
+                self._render_type3_chunk(idx, len(chunks), chunk_text, voice, temp_dir, sem)
+                for idx, chunk_text in enumerate(chunks, 1)
+            ]
+            temp_files = list(await asyncio.gather(*tasks))
             await asyncio.sleep(1.0)
-            self.log(f"  Stitching {len(temp_files)} audio chunks into 48 kHz float32 {canonical_name}...")
-            raw_assembled = os.path.join(temp_dir, "raw_assembled_temp.wav")
-            # Stream directly to disk to consume minimal RAM
-            AudioBuffer.stream_stitch_files(temp_files, raw_assembled, gap_sec=0.65, target_sample_rate=TARGET_SAMPLE_RATE)
-
-            # Broadcast mastering via stream: -16 LUFS integrated, -1 dBTP true peak limiting
-            self.log("  Mastering track to EBU R128 (-16 LUFS, -1 dBTP true-peak)...")
-            AudioMasteringConsole.master_file_stream(raw_assembled, canonical_wav, target_sample_rate=TARGET_SAMPLE_RATE)
-
-            # Maintain legacy narration.wav link/copy for downstream compatibility
-            if os.path.abspath(canonical_wav) != os.path.abspath(legacy_wav):
-                try:
-                    if os.path.exists(legacy_wav):
-                        os.remove(legacy_wav)
-                    os.link(canonical_wav, legacy_wav)
-                except OSError:
-                    shutil.copyfile(canonical_wav, legacy_wav)
-
-            info = sf.info(canonical_wav)
-            duration_min = info.duration / 60.0
-            size_mb = os.path.getsize(canonical_wav) / (1024 * 1024)
-
-            self.log(f"  [TYPE 3 COMPLETE] Archival track created: Duration: {duration_min:.2f} min | File Size: {size_mb:.2f} MB | LUFS: -16.00")
-
-
-            self._prune_output_folder(folder_path)
-
-            return {
-                "wav_path": canonical_wav,
-                "duration_min": duration_min,
-                "size_mb": size_mb,
-                "voice": voice,
-                "lufs": measured_lufs
-            }
+            return self._assemble_and_master_type3(
+                temp_files, temp_dir, canonical_wav, legacy_wav, folder_path, voice
+            )
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
 
@@ -507,7 +528,7 @@ class AudioSynthesizer:
                         atoms.append(s_clean)
                     else:
                         words = s_clean.split(" ")
-                        w_curr = []
+                        w_curr: list[str] = []
                         w_len = 0
                         for w in words:
                             if w_len + len(w) + 1 > max_chars and w_curr:
@@ -521,7 +542,7 @@ class AudioSynthesizer:
                             atoms.append(" ".join(w_curr))
 
         chunks = []
-        curr = []
+        curr: list[str] = []
         curr_len = 0
         for atom in atoms:
             if curr_len + len(atom) + 2 > max_chars and curr:
